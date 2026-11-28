@@ -19,21 +19,20 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
-  MAINTENANCE_STATUS_TONE,
-  PRIORITY_TONE,
   Skeleton,
 } from '@/components/ui'
 import { OfflineBanner } from '@/components/SyncIndicator'
-import { humanize, relative } from '@/lib/format'
+import { OpenMaintenanceCard } from '@/features/maintenance/OpenMaintenanceCard'
+import { relative } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
 
 /**
  * The caretaker's home screen (US-024).
  *
- * Built for one thumb on a phone in a corridor: the three things they do most —
- * record a payment, take a meter reading, report a fault — are the first thing
- * on screen, above everything else.
+ * Built for one thumb on a phone in a corridor. Faults still waiting to be fixed
+ * come first, then the three things they do most: record a payment, take a meter
+ * reading, report a fault.
  */
 export function CaretakerHomePage() {
   const user = useAuthStore((state) => state.user)
@@ -49,6 +48,8 @@ export function CaretakerHomePage() {
         title={`Hi ${firstName}`}
         description="Here's what needs doing today."
       />
+
+      <OpenMaintenanceCard showWhenEmpty className="mb-5" />
 
       <div className="mb-6 grid grid-cols-3 gap-2">
         <QuickAction
@@ -133,47 +134,6 @@ export function CaretakerHomePage() {
                 title="All readings taken"
                 description="Every metered unit has a reading this month."
               />
-            )}
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Open maintenance</CardTitle>
-              <Link to="/maintenance" className="text-sm text-brand-600 hover:underline">
-                View all
-              </Link>
-            </CardHeader>
-            {tasks.data.open_maintenance.length ? (
-              <ul className="divide-y divide-slate-100">
-                {tasks.data.open_maintenance.map((request) => (
-                  <li key={request.id}>
-                    <Link
-                      to={`/maintenance/${request.id}`}
-                      className="flex items-start justify-between gap-3 px-5 py-3 hover:bg-slate-50"
-                      data-touch-target
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-slate-900">
-                          {request.title}
-                        </p>
-                        <p className="truncate text-xs text-slate-500">
-                          Unit {request.unit_number} · {relative(request.created_at)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <Badge tone={PRIORITY_TONE[request.priority] ?? 'neutral'}>
-                          {humanize(request.priority)}
-                        </Badge>
-                        <Badge tone={MAINTENANCE_STATUS_TONE[request.status] ?? 'neutral'}>
-                          {humanize(request.status)}
-                        </Badge>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState title="Nothing outstanding" description="No open maintenance requests." />
             )}
           </Card>
 

@@ -40,6 +40,7 @@ export const queryKeys = {
   financial: (months?: number) => ['dashboard', 'financial', months ?? 6] as const,
   maintenance: (filters?: unknown) => ['maintenance', filters ?? {}] as const,
   maintenanceRequest: (id: string) => ['maintenance', id] as const,
+  openMaintenance: ['maintenance', 'open-summary'] as const,
   meterReadings: (filters?: unknown) => ['meter-readings', filters ?? {}] as const,
   meterContext: (unitId: string, meterType: string) =>
     ['meter-readings', 'context', unitId, meterType] as const,

@@ -85,6 +85,7 @@ import type {
   Invitation,
   LeaseTemplate,
   MaintenanceRequest,
+  OpenMaintenanceSummary,
   CoTenant,
   DataRequest,
   MeterContext,
@@ -409,6 +410,7 @@ export const maintenanceApi = {
   unitHistory: (unitId: string) =>
     get<MaintenanceRequest[]>(`/maintenance/unit/${unitId}/history`),
   analytics: (months = 12) => get<MaintenanceOverview>('/maintenance/analytics', { months }),
+  openSummary: () => get<OpenMaintenanceSummary>('/maintenance/open-summary'),
 
   // Lifecycle actions (US-061) — one call per state change.
   review: (id: string) => post<MaintenanceRequest>(`/maintenance/${id}/review`),

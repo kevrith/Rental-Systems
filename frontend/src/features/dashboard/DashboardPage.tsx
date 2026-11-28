@@ -29,6 +29,7 @@ import {
 import { dashboardApi } from '@/api'
 import { PageHeader, StatCard } from '@/components/PageHeader'
 import { InspectionComplianceWidget } from '@/features/inspections/InspectionsPage'
+import { OpenMaintenanceCard } from '@/features/maintenance/OpenMaintenanceCard'
 import { PhoneVerificationBanner } from '@/features/auth/PhoneVerificationBanner'
 import {
   Alert,
@@ -72,6 +73,8 @@ export function DashboardPage() {
       />
 
       <PhoneVerificationBanner />
+
+      <OpenMaintenanceCard className="mb-6" />
 
       <div className="mb-6 empty:mb-0">
         <InspectionComplianceWidget />

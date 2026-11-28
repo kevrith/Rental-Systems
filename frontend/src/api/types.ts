@@ -507,6 +507,23 @@ export interface MaintenanceRequest {
   timeline?: MaintenanceTimelineEntry[]
 }
 
+export interface OpenMaintenanceRow {
+  id: string
+  title: string
+  unit_number: string
+  property_name: string
+  priority: MaintenancePriority
+  status: MaintenanceStatus
+  is_overdue: boolean
+  created_at: string
+}
+
+export interface OpenMaintenanceSummary {
+  open_count: number
+  new_count: number
+  items: OpenMaintenanceRow[]
+}
+
 export interface VacateNotice {
   id: string
   organization_id: string

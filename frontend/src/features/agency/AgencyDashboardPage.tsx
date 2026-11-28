@@ -28,6 +28,7 @@ import {
   linkButtonClass,
 } from '@/components/ui'
 import { DISBURSEMENT_STATUS_TONE } from '@/features/agency/disbursement-status'
+import { OpenMaintenanceCard } from '@/features/maintenance/OpenMaintenanceCard'
 import { errorMessage, humanize, kes, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 
@@ -171,6 +172,8 @@ export function AgencyDashboardPage() {
           </>
         }
       />
+
+      <OpenMaintenanceCard className="mb-6" />
 
       <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
