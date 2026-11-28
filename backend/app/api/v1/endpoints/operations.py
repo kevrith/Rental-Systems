@@ -1,13 +1,13 @@
 import uuid
 from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgContext, assert_in_org, require, require_write
 from app.core.database import get_db
-from app.core.permissions import READ_ONLY_ROLES, Permission
+from app.core.permissions import Permission
 from app.models.audit import AuditLog
 from app.models.file import StoredFile
 from app.models.operations import (
@@ -298,10 +298,6 @@ async def open_summary(
     db: AsyncSession = Depends(get_db),
 ) -> OpenMaintenanceSummary:
     """Unfinished jobs for the home screens."""
-    # An owner client is not property-scoped here, so the totals would cover
-    # every other owner's units. Their portal does not use this.
-    if context.role in READ_ONLY_ROLES:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not available to this account")
     return await operations_service.open_maintenance_summary(db, context)
 
 

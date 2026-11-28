@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import rls
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.permissions import (
     PROPERTY_SCOPED_ROLES,
@@ -35,6 +36,33 @@ from app.models.user import User, UserRole
 T = TypeVar("T")
 
 _bearer_scheme = HTTPBearer()
+
+# Everything an owner client may reach in the organisation. Their role is
+# read-only, but only the portal summary narrows its answer to their own
+# properties, so any other route would show them other owners' data. Default
+# deny: a new route is closed to them until it is listed here.
+_OWNER_PORTAL_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/agency/owner-portal/summary"),
+        ("GET", "/organizations/me"),
+        ("PUT", "/notifications/preferences"),
+        ("GET", "/push/vapid-key"),
+        ("POST", "/push/subscribe"),
+        ("POST", "/push/unsubscribe"),
+        ("GET", "/customer-success/help/articles"),
+        ("GET", "/customer-success/help/articles/{slug}"),
+        ("POST", "/customer-success/support"),
+        ("GET", "/customer-success/changelog"),
+        ("GET", "/customer-success/changelog/unseen-count"),
+    }
+)
+
+
+def _owner_portal_may(request: Request) -> bool:
+    path = request.url.path.removeprefix(settings.API_V1_PREFIX).rstrip("/")
+    if path.startswith("/customer-success/help/articles/"):
+        path = "/customer-success/help/articles/{slug}"
+    return (request.method, path) in _OWNER_PORTAL_ROUTES
 
 
 async def get_current_user(
@@ -83,8 +111,13 @@ class OrgContext:
 
 
 async def get_org_context(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> OrgContext:
+    if current_user.role == UserRole.OWNER_PORTAL_USER and not _owner_portal_may(request):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not available to this account")
+
     organization = await db.get(Organization, current_user.organization_id)
     if organization is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization not found")
