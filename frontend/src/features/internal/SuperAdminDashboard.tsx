@@ -99,7 +99,9 @@ export function SuperAdminDashboard() {
         }
       />
 
-      <div className="flex gap-6">
+      {/* A column until `lg`: as a row, the tab strip sits beside the content
+          on a phone, stretches to its height and squeezes it off screen. */}
+      <div className="flex flex-col lg:flex-row lg:gap-6">
         {/* Sidebar */}
         <aside className="hidden w-56 shrink-0 lg:block">
           <nav className="sticky top-6 space-y-0.5 rounded-xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-700 dark:bg-slate-900">
