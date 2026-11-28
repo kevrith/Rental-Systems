@@ -39,6 +39,8 @@ import { dateTime, errorMessage, humanize, kes, shortDate, today } from '@/lib/f
 import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
 
+import { PlumberHandoff } from './PlumberHandoff'
+
 const REJECTION_REASONS = [
   { value: 'not_landlord_responsibility', label: 'Not the landlord’s responsibility' },
   { value: 'tenant_caused_damage', label: 'Damage caused by the tenant' },
@@ -253,6 +255,7 @@ export function MaintenanceDetailPage() {
                 {record.vendor.jobs_completed} completed job(s)
                 {record.assigned_at ? ` · assigned ${shortDate(record.assigned_at)}` : ''}
               </p>
+              <PlumberHandoff record={record} />
               {record.vendor_review && (
                 <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
                   {record.vendor_review}

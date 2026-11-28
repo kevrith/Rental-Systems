@@ -119,15 +119,16 @@ describe('OpenMaintenanceCard', () => {
     expect(await screen.findByText(ERROR)).toBeInTheDocument()
   })
 
-  it('keeps the last jobs on screen when a refresh fails', async () => {
+  it('keeps the last jobs on screen and says they are old when a refresh fails', async () => {
     vi.mocked(maintenanceApi.openSummary).mockResolvedValueOnce(summary)
     vi.mocked(maintenanceApi.openSummary).mockRejectedValue(new Error('boom'))
     const { client } = renderCard()
     await screen.findByText('Maintenance: 3 open, 1 new')
+    expect(screen.queryByText(/could not refresh/i)).not.toBeInTheDocument()
 
     await act(() => client.refetchQueries())
-    await settled(client)
 
+    expect(await screen.findByRole('status')).toHaveTextContent(/^Could not refresh\. Showing jobs from .+\.$/)
     expect(screen.getByText('Maintenance: 3 open, 1 new')).toBeInTheDocument()
     expect(screen.queryByText(ERROR)).not.toBeInTheDocument()
   })

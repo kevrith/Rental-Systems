@@ -15,7 +15,7 @@ import {
   Skeleton,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { errorMessage, humanize, relative } from '@/lib/format'
+import { dateTime, errorMessage, humanize, relative } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
 
@@ -70,6 +70,12 @@ export function OpenMaintenanceCard({
           View all
         </Link>
       </CardHeader>
+      {/* The jobs below are the last ones fetched: a newer one may be missing. */}
+      {query.isError && (
+        <p role="status" className="px-5 pt-3 text-xs font-medium text-danger-700">
+          {`Could not refresh. Showing jobs from ${dateTime(new Date(query.dataUpdatedAt))}.`}
+        </p>
+      )}
       {summary.items.length ? (
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
           {summary.items.map((job) => (

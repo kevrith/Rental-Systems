@@ -1,3 +1,6 @@
+import type { MaintenanceRequest } from '@/api/types'
+import { shortDate } from '@/lib/format'
+
 /**
  * Links that hand a message to the phone's own apps.
  *
@@ -6,6 +9,18 @@
  * WhatsApp with the number and message filled in, `sms:` opens the messaging
  * app. On a computer WhatsApp Web still works; the SMS link has nowhere to go.
  */
+
+/**
+ * `0712 345 678` -> `+254712345678`. Vendors' numbers are stored as typed, and
+ * `wa.me` needs the country code. Follows `normalize_phone` in the backend.
+ */
+export function internationalPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '')
+  if (digits.startsWith('254')) return `+${digits}`
+  if (digits.startsWith('0')) return `+254${digits.slice(1)}`
+  if (digits.length === 9 && /^[17]/.test(digits)) return `+254${digits}`
+  return `+${digits}`
+}
 
 /** Digits only, as `wa.me` wants the number: no plus, spaces or dashes. */
 export const phoneDigits = (phone: string): string => phone.replace(/\D/g, '')
@@ -32,4 +47,22 @@ export function lifetimeLabel(seconds: number): string {
   }
   const minutes = Math.max(1, Math.round(seconds / 60))
   return `${minutes} minute${minutes === 1 ? '' : 's'}`
+}
+
+/** The job as the plumber needs it, for sending from the user's own phone. */
+export function vendorJobMessage(record: MaintenanceRequest): string {
+  const title = record.title.trim()
+  const place = [record.property_name, record.unit_number && `unit ${record.unit_number}`]
+    .filter(Boolean)
+    .join(', ')
+
+  return [
+    `Job ${record.reference_code}: ${/[.!?]$/.test(title) ? title : `${title}.`}`,
+    place && `${place}.`,
+    `Priority: ${record.priority}.`,
+    record.expected_completion_date &&
+      `Please complete by ${shortDate(record.expected_completion_date)}.`,
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
