@@ -7,6 +7,7 @@ something billable or actionable without anyone re-keying it.
 """
 
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -29,7 +30,7 @@ from app.models.operations import (
     VisitorLog,
 )
 from app.models.organization import Organization
-from app.models.property import Property, Unit, UnitStatus
+from app.models.property import CaretakerAssignment, Property, Unit, UnitStatus
 from app.models.tenant import Tenancy, TenancyStatus, Tenant
 from app.models.user import User, UserRole
 from app.schemas.operations import (
@@ -356,6 +357,7 @@ async def create_maintenance_request(
     )
 
     await _alert_owners_of_maintenance(db, context, record, unit, reporter)
+    await _alert_caretakers_of_maintenance(db, context, record, unit, reporter)
     await db.commit()
     await db.refresh(record)
     return record
@@ -364,9 +366,6 @@ async def create_maintenance_request(
 async def _alert_owners_of_maintenance(
     db: AsyncSession, context: OrgContext, record: MaintenanceRequest, unit: Unit, reporter: str
 ) -> None:
-    property_record = await db.get(Property, unit.property_id)
-    urgent = record.priority == MaintenancePriority.EMERGENCY
-
     owners = await db.scalars(
         select(User).where(
             User.organization_id == context.organization_id,
@@ -374,10 +373,63 @@ async def _alert_owners_of_maintenance(
             User.is_active.is_(True),
         )
     )
-    for owner in owners:
+    await _send_new_request_alert(
+        db,
+        owners,
+        record,
+        unit,
+        reporter,
+        channels=[NotificationChannel.WHATSAPP, NotificationChannel.PUSH, NotificationChannel.IN_APP],
+    )
+
+
+async def _alert_caretakers_of_maintenance(
+    db: AsyncSession, context: OrgContext, record: MaintenanceRequest, unit: Unit, reporter: str
+) -> None:
+    """The caretakers of that property, minus whoever filed the report."""
+    query = (
+        select(User)
+        .join(CaretakerAssignment, CaretakerAssignment.user_id == User.id)
+        .where(
+            CaretakerAssignment.organization_id == context.organization_id,
+            CaretakerAssignment.property_id == unit.property_id,
+            CaretakerAssignment.is_active.is_(True),
+            User.organization_id == context.organization_id,
+            User.role == UserRole.CARETAKER,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
+        )
+        .distinct()
+    )
+    if record.reported_by_user_id:
+        query = query.where(User.id != record.reported_by_user_id)
+
+    await _send_new_request_alert(
+        db,
+        await db.scalars(query),
+        record,
+        unit,
+        reporter,
+        channels=[NotificationChannel.PUSH, NotificationChannel.IN_APP],
+    )
+
+
+async def _send_new_request_alert(
+    db: AsyncSession,
+    recipients: Iterable[User],
+    record: MaintenanceRequest,
+    unit: Unit,
+    reporter: str,
+    *,
+    channels: list[NotificationChannel],
+) -> None:
+    property_record = await db.get(Property, unit.property_id)
+    urgent = record.priority == MaintenancePriority.EMERGENCY
+
+    for user in recipients:
         await notification_service.send(
             db,
-            recipient=notification_service.Recipient.for_user(owner),
+            recipient=notification_service.Recipient.for_user(user),
             notification_type=NotificationType.MAINTENANCE_SUBMITTED,
             title=("URGENT: emergency maintenance" if urgent else "New maintenance request"),
             body=(
@@ -386,7 +438,7 @@ async def _alert_owners_of_maintenance(
                 f"{property_record.name if property_record else 'your property'}. "
                 f"Reference {record.reference_code}."
             ),
-            channels=[NotificationChannel.WHATSAPP, NotificationChannel.PUSH, NotificationChannel.IN_APP],
+            channels=channels,
             link_path=f"/maintenance/{record.id}",
             entity_type="maintenance_request",
             entity_id=record.id,
