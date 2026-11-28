@@ -4,10 +4,6 @@ export type Theme = 'light' | 'dark'
 
 const STORAGE_KEY = 'rentflow-theme'
 
-function systemPrefersDark(): boolean {
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
-}
-
 function readStoredTheme(): Theme | null {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
@@ -27,7 +23,9 @@ interface ThemeState {
   toggle: () => void
 }
 
-const initial: Theme = readStoredTheme() ?? (systemPrefersDark() ? 'dark' : 'light')
+// Light unless someone explicitly chose dark. The device setting is ignored
+// because most pages have no dark styles yet (see docs/frontend-dark-mode.md).
+const initial: Theme = readStoredTheme() ?? 'light'
 apply(initial)
 
 export const useThemeStore = create<ThemeState>((set, get) => ({

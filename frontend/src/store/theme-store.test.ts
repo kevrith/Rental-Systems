@@ -4,7 +4,7 @@ import type { Theme } from '@/store/theme-store'
 
 /**
  * Half of this store runs at import time: it reads the saved choice, falls
- * back to the OS preference, and puts the `dark` class on <html> before the
+ * back to light, and puts the `dark` class on <html> before the
  * first component mounts. That half is what breaks in ways the screen does
  * not explain — a flash of the wrong theme on load, or a choice that silently
  * stops surviving a reload — so these cases re-import the module per scenario
@@ -60,11 +60,11 @@ describe('the theme chosen at startup', () => {
     expect(isDark()).toBe(false)
   })
 
-  it('falls back to the OS preference when nothing is saved', async () => {
+  it('stays light on a dark device when nothing is saved', async () => {
     const store = await loadStore({ prefersDark: true })
 
-    expect(store.getState().theme).toBe('dark')
-    expect(isDark()).toBe(true)
+    expect(store.getState().theme).toBe('light')
+    expect(isDark()).toBe(false)
   })
 
   it('defaults to light when nothing is saved and the OS prefers light', async () => {
@@ -77,7 +77,7 @@ describe('the theme chosen at startup', () => {
   it('ignores a stored value that is not a theme', async () => {
     const store = await loadStore({ stored: 'chartreuse', prefersDark: true })
 
-    expect(store.getState().theme).toBe('dark')
+    expect(store.getState().theme).toBe('light')
   })
 
   it('survives a browser with no matchMedia at all', async () => {
@@ -93,9 +93,8 @@ describe('the theme chosen at startup', () => {
 
     const store = await loadStore({ prefersDark: true })
 
-    // Unreadable storage is not a reason to fail to boot; the OS preference
-    // still decides.
-    expect(store.getState().theme).toBe('dark')
+    // Unreadable storage is not a reason to fail to boot.
+    expect(store.getState().theme).toBe('light')
   })
 })
 

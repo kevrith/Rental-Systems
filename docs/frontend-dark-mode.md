@@ -8,9 +8,9 @@ exactly what that means and how to finish one.**
 
 - **Class-based, not OS-preference-based.** Toggled by `.dark` on `<html>`
   (`src/store/theme-store.ts`), so a user's choice sticks regardless of what
-  their OS is set to. Falls back to `prefers-color-scheme` only on first
-  visit, before any explicit choice has been made; after that, `localStorage`
-  wins.
+  their OS is set to. Light is the default; the device's
+  `prefers-color-scheme` is ignored while most pages lack dark styles. An
+  explicit choice is kept in `localStorage`.
 - **The Tailwind 4 custom variant** is registered in `src/index.css`:
   `@custom-variant dark (&:where(.dark, .dark *));`. Every `dark:` utility in
   the codebase depends on this line existing.
