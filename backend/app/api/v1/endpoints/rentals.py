@@ -58,7 +58,9 @@ async def _agreement_detail(db: AsyncSession, agreement: RentalAgreement) -> Agr
     tenant = await db.get(Tenant, agreement.tenant_id) if agreement.tenant_id else None
 
     return AgreementDetail(
-        **AgreementRead.model_validate(agreement).model_dump(),
+        # The hirer fields are filled below: from the tenant if there is one,
+        # otherwise from the walk-in details on the agreement.
+        **AgreementRead.model_validate(agreement).model_dump(exclude={"hirer_name", "hirer_phone"}),
         asset_name=asset.name if asset else None,
         asset_kind=asset.kind if asset else None,
         registration_number=asset.registration_number if asset else None,

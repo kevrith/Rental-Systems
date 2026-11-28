@@ -490,3 +490,27 @@ async def test_assets_are_not_visible_across_organizations(owner: Actor, other_o
     response = await other_owner.get(f"/api/v1/assets/{vehicle['id']}")
 
     assert response.status_code == 403
+
+
+async def test_a_walk_in_hirer_needs_no_tenant_record(owner: Actor) -> None:
+    vehicle = await make_vehicle(owner)
+
+    response = await owner.post(
+        "/api/v1/rental-agreements",
+        json={
+            "asset_id": vehicle["id"],
+            "hirer_name": "Walk-in Hirer",
+            "hirer_phone": "254700000001",
+            "start_date": in_days(1),
+            "end_date": in_days(3),
+            "rate_basis": "daily",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["tenant_id"] is None
+    assert response.json()["hirer_name"] == "Walk-in Hirer"
+    assert response.json()["hirer_phone"] == "254700000001"
+
+    listed = (await owner.get("/api/v1/rental-agreements")).json()
+    assert [row["hirer_name"] for row in listed] == ["Walk-in Hirer"]

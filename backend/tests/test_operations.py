@@ -458,14 +458,25 @@ async def test_owner_can_acknowledge_a_notice(owner: Actor, client: AsyncClient,
 # ----------------------------------------------------------------- notifications
 
 
-async def test_notification_history_records_delivery_per_channel(owner: Actor) -> None:
+async def test_delivery_receipts_are_recorded_but_kept_out_of_the_inbox(owner: Actor, db) -> None:
+    # Registration sends the welcome message by WhatsApp only.
+    welcome = list(
+        await db.scalars(
+            select(Notification).where(
+                Notification.user_id == uuid.UUID(owner.user["id"]),
+                Notification.notification_type == NotificationType.WELCOME,
+            )
+        )
+    )
+    assert [n.channel.value for n in welcome] == ["whatsapp"]
+    assert welcome[0].status.value in {"sent", "queued", "skipped", "delivered", "failed"}
+
     response = await owner.get("/api/v1/notifications")
 
     assert response.status_code == 200
-    # Registration fires welcome and account notifications.
-    types = {n["notification_type"] for n in response.json()}
-    assert "welcome" in types
-    assert all(n["status"] in {"sent", "queued", "skipped", "delivered", "failed"} for n in response.json())
+    # The inbox holds in-app messages only, so the WhatsApp row is not in it.
+    assert all(n["channel"] == "in_app" for n in response.json())
+    assert "welcome" not in {n["notification_type"] for n in response.json()}
 
 
 async def test_notifications_can_be_marked_read(owner: Actor) -> None:

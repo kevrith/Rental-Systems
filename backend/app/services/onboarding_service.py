@@ -77,16 +77,14 @@ async def get_or_create(db: AsyncSession, context: OrgContext) -> OnboardingProg
         row = OnboardingProgress(organization_id=context.organization_id)
         db.add(row)
     # Sync any steps that are done in reality but not yet recorded.
-    changed = False
     for step, done in detected.items():
         if done and not getattr(row, step):
             setattr(row, step, True)
-            changed = True
-    if changed or row not in db.new:
-        if row.completed_at is None and all(getattr(row, name) for name in STEPS):
-            row.completed_at = datetime.now(UTC)
-        await db.commit()
-        await db.refresh(row)
+    if row.completed_at is None and all(getattr(row, name) for name in STEPS):
+        row.completed_at = datetime.now(UTC)
+    # Always commit: a new row only gets its False defaults when it is written.
+    await db.commit()
+    await db.refresh(row)
     return row
 
 
