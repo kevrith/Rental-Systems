@@ -187,6 +187,25 @@ class MaintenanceDetail(MaintenanceRead):
     timeline: list[MaintenanceTimelineEntry] = []
 
 
+class OpenMaintenanceRow(BaseModel):
+    """One line of the home-screen card: enough to recognise the job and open it."""
+
+    id: uuid.UUID
+    title: str
+    unit_number: str
+    property_name: str
+    priority: MaintenancePriority
+    status: MaintenanceStatus
+    is_overdue: bool
+    created_at: datetime
+
+
+class OpenMaintenanceSummary(BaseModel):
+    open_count: int
+    new_count: int
+    items: list[OpenMaintenanceRow]
+
+
 # ------------------------------------------------------------------ vacate notice
 
 

@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgContext, accessible_property_ids, assert_in_org
@@ -37,6 +37,8 @@ from app.schemas.operations import (
     MaintenanceUpdate,
     MeterContext,
     MeterReadingCreate,
+    OpenMaintenanceRow,
+    OpenMaintenanceSummary,
     VacateNoticeCreate,
     VisitorLogCreate,
 )
@@ -478,6 +480,63 @@ async def list_maintenance_requests(
         ).limit(limit)
     )
     return list(rows)
+
+
+async def open_maintenance_summary(
+    db: AsyncSession, context: OrgContext, *, limit: int = 5
+) -> OpenMaintenanceSummary:
+    """Unfinished jobs for the home screens: the totals and the most pressing few."""
+    filters = [
+        MaintenanceRequest.organization_id == context.organization_id,
+        MaintenanceRequest.status.in_(OPEN_STATUSES),
+    ]
+    allowed = await accessible_property_ids(db, context)
+    if allowed is not None:
+        filters.append(MaintenanceRequest.unit_id.in_(select(Unit.id).where(Unit.property_id.in_(allowed))))
+
+    totals = await db.execute(
+        select(
+            func.count(MaintenanceRequest.id),
+            func.count(MaintenanceRequest.id).filter(
+                MaintenanceRequest.status == MaintenanceStatus.SUBMITTED
+            ),
+        ).where(*filters)
+    )
+    open_count, new_count = totals.one()
+
+    urgency = case(
+        (MaintenanceRequest.priority == MaintenancePriority.EMERGENCY, 0),
+        (MaintenanceRequest.is_overdue.is_(True), 1),
+        (MaintenanceRequest.priority == MaintenancePriority.URGENT, 2),
+        else_=3,
+    )
+    rows = await db.execute(
+        select(MaintenanceRequest, Unit.unit_number, Property.name)
+        .join(Unit, Unit.id == MaintenanceRequest.unit_id)
+        .join(Property, Property.id == Unit.property_id)
+        .where(*filters)
+        # Within a group, the job that has waited longest comes first.
+        .order_by(urgency, MaintenanceRequest.created_at.asc())
+        .limit(limit)
+    )
+
+    return OpenMaintenanceSummary(
+        open_count=open_count,
+        new_count=new_count,
+        items=[
+            OpenMaintenanceRow(
+                id=record.id,
+                title=record.title,
+                unit_number=unit_number,
+                property_name=property_name,
+                priority=record.priority,
+                status=record.status,
+                is_overdue=record.is_overdue,
+                created_at=record.created_at,
+            )
+            for record, unit_number, property_name in rows
+        ],
+    )
 
 
 # ------------------------------------------------------------------ vacate notice
