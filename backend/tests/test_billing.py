@@ -34,7 +34,7 @@ def daraja_callback(checkout_id: str, receipt: str, amount: float, phone: str = 
                     "Item": [
                         {"Name": "Amount", "Value": amount},
                         {"Name": "MpesaReceiptNumber", "Value": receipt},
-                        {"Name": "TransactionDate", "Value": "20260903120000"},
+                        {"Name": "TransactionDate", "Value": f"{date.today():%Y%m%d}120000"},
                         {"Name": "PhoneNumber", "Value": phone},
                     ]
                 },
@@ -84,7 +84,7 @@ async def test_invoice_pdf_is_generated_and_filed(owner: Actor) -> None:
     assert any(d["category"] == "invoice" for d in documents.json())
 
 
-async def test_arrears_are_carried_forward_onto_the_next_invoice(owner: Actor, db) -> None:
+async def test_an_unpaid_month_is_not_billed_again_on_the_next_invoice(owner: Actor, db) -> None:
     setup = await setup_tenancy(owner, rent="10000.00")
     tenancy_id = uuid.UUID(setup["tenancy"]["id"])
 
@@ -100,10 +100,9 @@ async def test_arrears_are_carried_forward_onto_the_next_invoice(owner: Actor, d
     current = await invoice_service.generate_invoice_for_tenancy(db, tenancy, date.today(), notify=False)
     await db.commit()
 
-    kinds = {item.kind.value: item.amount for item in current.line_items}
-    assert "arrears" in kinds
-    assert Decimal(kinds["arrears"]) == Decimal("10000.00")
-    assert Decimal(current.total) == Decimal("20000.00")
+    assert [item.kind.value for item in current.line_items] == ["rent"]
+    assert Decimal(current.total) == Decimal("10000.00")
+    assert await invoice_service.outstanding_balance(db, tenancy_id) == Decimal("20000.00")
 
 
 # ------------------------------------------------------------------- cash payment

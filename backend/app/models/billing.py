@@ -134,6 +134,10 @@ class Payment(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    # Money received but not yet put against any invoice: paid in advance.
+    unapplied_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=ZERO, server_default="0", nullable=False
+    )
     method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod, name="payment_method"), nullable=False)
     status: Mapped[PaymentStatus] = mapped_column(
         Enum(PaymentStatus, name="payment_status"), default=PaymentStatus.PENDING, nullable=False, index=True

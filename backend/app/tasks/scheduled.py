@@ -100,6 +100,8 @@ def refresh_tenancy_statuses() -> dict[str, int]:
 def send_rent_reminders() -> dict[str, int]:
     """Rent reminder sequence: 7 days before, 3 days before, and on the due date."""
 
+    from app.services import invoice_service
+
     async def work(db: AsyncSession) -> int:
         today = date.today()
         sent = 0
@@ -123,6 +125,12 @@ def send_rent_reminders() -> dict[str, int]:
                     continue
 
                 balance = Decimal(invoice.total) - Decimal(invoice.amount_paid)
+                total_owed = await invoice_service.outstanding_balance(db, invoice.tenancy_id)
+                other_debt = (
+                    f" Total to pay including other unpaid invoices: KES {format_kes(total_owed)}."
+                    if total_owed > balance
+                    else ""
+                )
                 when = "today" if offset == 0 else f"in {offset} day{'s' if offset != 1 else ''}"
                 unit = await db.get(Unit, tenancy.unit_id) if tenancy else None
                 property_record = await db.get(Property, unit.property_id) if unit else None
@@ -135,7 +143,7 @@ def send_rent_reminders() -> dict[str, int]:
                     body=(
                         f"Dear {tenant.full_name.split()[0]}, your rent of KES "
                         f"{format_kes(balance)} for invoice {invoice.reference_code} is due {when} "
-                        f"({invoice.due_date.strftime('%d %b %Y')})."
+                        f"({invoice.due_date.strftime('%d %b %Y')}).{other_debt}"
                     ),
                     channels=[NotificationChannel.WHATSAPP, NotificationChannel.SMS],
                     entity_type="invoice",
@@ -147,7 +155,7 @@ def send_rent_reminders() -> dict[str, int]:
                     variables={
                         "tenant_name": tenant.full_name,
                         "amount": format_kes(balance),
-                        "balance": format_kes(balance),
+                        "balance": format_kes(total_owed),
                         "due_date": invoice.due_date.strftime("%d %b %Y"),
                         "property_name": property_record.name if property_record else "",
                         "unit_number": unit.unit_number if unit else "",

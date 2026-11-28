@@ -464,25 +464,10 @@ async def _confirm(db: AsyncSession, payment: Payment, confirmed_at: datetime) -
 async def _allocate(db: AsyncSession, payment: Payment) -> None:
     """Apply the payment to open invoices, oldest first.
 
-    Overpayment is deliberately left unallocated rather than parked on a future
-    invoice — it shows as a credit against the balance and settles the next
-    invoice when one is generated.
+    Anything left over is recorded on the payment as unapplied, and settles the
+    next invoice when one is generated.
     """
-    remaining = Decimal(payment.amount)
-    invoices = await invoice_service.open_invoices_for_tenancy(db, payment.tenancy_id)
-
-    for invoice in invoices:
-        if remaining <= 0:
-            break
-        owed = Decimal(invoice.total) - Decimal(invoice.amount_paid)
-        if owed <= 0:
-            continue
-        applied = min(owed, remaining)
-        invoice.amount_paid = Decimal(invoice.amount_paid) + applied
-        invoice.status = invoice_service.recalculate_status(invoice)
-        remaining -= applied
-        if payment.invoice_id is None:
-            payment.invoice_id = invoice.id
+    payment.unapplied_amount = await invoice_service.apply_payment(db, payment, payment.amount)
 
 
 async def _notify_payment_confirmed(db: AsyncSession, payment: Payment, balance: Decimal) -> None:

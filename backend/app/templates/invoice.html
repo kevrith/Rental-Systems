@@ -64,6 +64,16 @@
           <td class="num">{{ balance|kes }}</td>
         </tr>
       {% endif %}
+      {% if previous_balance > 0 %}
+        <tr>
+          <td colspan="3">Unpaid from earlier invoices</td>
+          <td class="num">{{ previous_balance|kes }}</td>
+        </tr>
+        <tr class="total">
+          <td colspan="3">Total to pay</td>
+          <td class="num">{{ total_to_pay|kes }}</td>
+        </tr>
+      {% endif %}
     </tbody>
   </table>
 

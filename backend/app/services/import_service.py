@@ -1053,20 +1053,9 @@ async def _commit_one_payment(db: AsyncSession, context: OrgContext, row: dict) 
     db.add(payment)
     await db.flush()
 
-    remaining = Decimal(payment.amount)
-    for invoice in await invoice_service.open_invoices_for_tenancy(db, payment.tenancy_id):
-        if remaining <= ZERO:
-            break
-        owed = Decimal(invoice.total) - Decimal(invoice.amount_paid)
-        if owed <= ZERO:
-            continue
-        applied = min(owed, remaining)
-        invoice.amount_paid = Decimal(invoice.amount_paid) + applied
-        invoice.status = invoice_service.recalculate_status(invoice)
-        remaining -= applied
-        if payment.invoice_id is None:
-            payment.invoice_id = invoice.id
-    await db.flush()
+    # The left-over is deliberately dropped: imported history mostly paid for
+    # months that were never invoiced here, so it is not money paid in advance.
+    await invoice_service.apply_payment(db, payment, payment.amount)
 
 
 # ------------------------------------------------------------------ dispatch

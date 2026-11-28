@@ -62,6 +62,8 @@ export function PortalHomePage() {
 
   const data = home.data
   const owing = Number(data.balance) > 0
+  // ISO dates compare correctly as strings; `en-CA` gives today's local date in that shape.
+  const overdue = !!data.next_due_date && data.next_due_date < new Date().toLocaleDateString('en-CA')
 
   if (!data.tenancy_id) {
     return (
@@ -97,9 +99,13 @@ export function PortalHomePage() {
             {kes(data.balance)}
           </p>
           {data.next_due_date && owing && (
-            <p className="mt-1 flex items-center justify-center gap-1.5 text-sm text-slate-500">
+            <p
+              className={`mt-1 flex items-center justify-center gap-1.5 text-sm ${
+                overdue ? 'text-danger-700' : 'text-slate-500'
+              }`}
+            >
               <CalendarClock className="h-4 w-4" />
-              Due {shortDate(data.next_due_date)}
+              {`${overdue ? 'Overdue since' : 'Due'} ${shortDate(data.next_due_date)}`}
             </p>
           )}
           {!owing && (

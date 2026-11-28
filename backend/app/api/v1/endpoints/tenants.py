@@ -37,6 +37,7 @@ from app.services import (
     ai_service,
     audit_service,
     file_service,
+    invoice_service,
     lease_service,
     signature_service,
     tenant_pii,
@@ -191,14 +192,7 @@ async def _detail(db: AsyncSession, tenancy: Tenancy) -> TenancyDetail:
         if record:
             lease_url = file_service.to_url(record)
 
-    balance = await db.scalar(
-        select(Invoice.total - Invoice.amount_paid)
-        .where(
-            Invoice.tenancy_id == tenancy.id,
-            Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.CANCELLED]),
-        )
-        .limit(1)
-    )
+    balance = await invoice_service.outstanding_balance(db, tenancy.id)
 
     days_to_expiry = (tenancy.end_date - date.today()).days if tenancy.end_date else None
 
@@ -211,7 +205,7 @@ async def _detail(db: AsyncSession, tenancy: Tenancy) -> TenancyDetail:
         property_id=property_record.id if property_record else None,
         lease_url=lease_url,
         days_to_expiry=days_to_expiry,
-        balance=Decimal(balance or 0),
+        balance=balance,
     )
 
 

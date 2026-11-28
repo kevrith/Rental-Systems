@@ -15,7 +15,7 @@ from app.models.billing import Invoice, InvoiceLineItem, InvoiceStatus, LineItem
 from app.models.notification import NotificationChannel, NotificationType
 from app.models.property import LateFeeType, Property, Unit
 from app.models.tenant import Tenancy, Tenant
-from app.services import notification_service
+from app.services import invoice_service, notification_service
 from app.services.pdf_service import format_kes
 
 ZERO = Decimal("0.00")
@@ -103,6 +103,8 @@ async def apply_late_fees(db: AsyncSession) -> int:
         db.add(line_item)
         invoice.total = Decimal(invoice.total) + fee
         invoice.status = InvoiceStatus.OVERDUE
+        await db.flush()
+        total_owed = await invoice_service.outstanding_balance(db, tenancy.id)
 
         # Notify tenant
         tenant = await db.get(Tenant, tenancy.tenant_id)
@@ -114,7 +116,7 @@ async def apply_late_fees(db: AsyncSession) -> int:
                 title="Late fee applied",
                 body=(
                     f"A late fee of KES {format_kes(fee)} has been added to invoice "
-                    f"{invoice.reference_code}. Total outstanding: KES {format_kes(balance + fee)}."
+                    f"{invoice.reference_code}. Total outstanding: KES {format_kes(total_owed)}."
                 ),
                 channels=[NotificationChannel.WHATSAPP, NotificationChannel.SMS],
                 entity_type="invoice",

@@ -344,11 +344,14 @@ async def test_disbursement_calculate_empty(client: AsyncClient):
     assert data["net_amount"] == 0.0
 
 
-async def _agency_money_path(client: AsyncClient, headers: dict, *, rent: str = "30000.00") -> dict:
+async def _agency_money_path(
+    client: AsyncClient, headers: dict, *, rent: str = "30000.00", paid: bool = True
+) -> dict:
     """An agency with one owner client whose unit has been paid for this month.
 
     Approval refuses a zero payout, so every test below the review line needs
-    real money to have moved first.
+    real money to have moved first. Pass `paid=False` for a tenant who owes: a
+    payment made before an invoice exists is an advance, and would settle it.
     """
     owner = await client.post(
         "/api/v1/agency/owner-profiles",
@@ -414,17 +417,18 @@ async def _agency_money_path(client: AsyncClient, headers: dict, *, rent: str = 
     )
     assert tenancy.status_code == 201, tenancy.text
 
-    payment = await client.post(
-        "/api/v1/payments",
-        headers=headers,
-        json={
-            "tenancy_id": tenancy.json()["id"],
-            "amount": rent,
-            "payment_date": date.today().isoformat(),
-            "method": "cash",
-        },
-    )
-    assert payment.status_code == 201, payment.text
+    if paid:
+        payment = await client.post(
+            "/api/v1/payments",
+            headers=headers,
+            json={
+                "tenancy_id": tenancy.json()["id"],
+                "amount": rent,
+                "payment_date": date.today().isoformat(),
+                "method": "cash",
+            },
+        )
+        assert payment.status_code == 201, payment.text
 
     return {
         "profile": profile,
@@ -940,7 +944,7 @@ async def test_late_fee_applies_only_to_a_configured_property(client: AsyncClien
     from app.services import late_fee_service
 
     headers = await _make_agency_org(client)
-    setup = await _agency_money_path(client, headers)
+    setup = await _agency_money_path(client, headers, paid=False)
     property_id = setup["property"]["id"]
 
     invoice = await client.post(
@@ -2153,7 +2157,7 @@ async def _tenancy_in_arrears(client: AsyncClient, headers: dict, db: AsyncSessi
 
     from app.models.billing import Invoice
 
-    setup = await _agency_money_path(client, headers)
+    setup = await _agency_money_path(client, headers, paid=False)
     invoice = await client.post(
         "/api/v1/invoices/generate", headers=headers, json={"tenancy_id": setup["tenancy"]["id"]}
     )

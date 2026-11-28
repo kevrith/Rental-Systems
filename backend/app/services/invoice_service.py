@@ -4,8 +4,10 @@ Invoices are generated per tenancy on its billing day. Generation is idempotent 
 one invoice per tenancy per period, enforced by a unique constraint — so the
 daily Celery task can run as often as it likes without duplicating charges.
 
-Arrears are carried forward as an explicit line item rather than being folded
-into rent, so a tenant reading their invoice can see exactly what is old debt.
+Each invoice charges its own period only. Older unpaid invoices stay open in
+their own right, so what a tenant owes is simply the sum of what is unpaid. The
+invoice and its message *show* the earlier debt beside this period's charges but
+never add it to the invoice total — doing so billed the same month twice.
 """
 
 import calendar
@@ -21,6 +23,8 @@ from app.models.billing import (
     InvoiceLineItem,
     InvoiceStatus,
     LineItemKind,
+    Payment,
+    PaymentStatus,
 )
 from app.models.developer import WebhookEvent
 from app.models.file import FileCategory, StoredFile
@@ -56,13 +60,22 @@ def period_bounds(billing_day: int, today: date) -> tuple[date, date]:
     return start, end
 
 
-async def outstanding_balance(db: AsyncSession, tenancy_id: uuid.UUID, before: date | None = None) -> Decimal:
+async def outstanding_balance(db: AsyncSession, tenancy_id: uuid.UUID) -> Decimal:
     query = select(func.coalesce(func.sum(Invoice.total - Invoice.amount_paid), 0)).where(
         Invoice.tenancy_id == tenancy_id,
         Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.CANCELLED]),
     )
-    if before:
-        query = query.where(Invoice.period_start < before)
+    return Decimal(await db.scalar(query) or 0)
+
+
+async def unpaid_from_earlier(db: AsyncSession, invoice: Invoice) -> Decimal:
+    """What was still owed on other invoices already raised when this one was."""
+    query = select(func.coalesce(func.sum(Invoice.total - Invoice.amount_paid), 0)).where(
+        Invoice.tenancy_id == invoice.tenancy_id,
+        Invoice.id != invoice.id,
+        Invoice.issue_date <= invoice.issue_date,
+        Invoice.status.notin_([InvoiceStatus.PAID, InvoiceStatus.CANCELLED]),
+    )
     return Decimal(await db.scalar(query) or 0)
 
 
@@ -169,19 +182,6 @@ async def generate_invoice_for_tenancy(
         )
         total += fee
 
-    arrears = await outstanding_balance(db, tenancy.id, before=period_start)
-    if arrears > 0:
-        line_items.append(
-            InvoiceLineItem(
-                kind=LineItemKind.ARREARS,
-                description="Balance brought forward from previous invoices",
-                quantity=Decimal("1"),
-                unit_amount=arrears,
-                amount=arrears,
-            )
-        )
-        total += arrears
-
     invoice = Invoice(
         organization_id=tenancy.organization_id,
         tenancy_id=tenancy.id,
@@ -199,6 +199,9 @@ async def generate_invoice_for_tenancy(
 
     for reading in billed_readings:
         reading.billed_invoice_id = invoice.id
+
+    # Before the PDF and the message, so both show what is really left to pay.
+    await apply_credit(db, tenancy.id)
 
     await render_invoice_pdf(db, invoice)
 
@@ -239,6 +242,7 @@ async def render_invoice_pdf(db: AsyncSession, invoice: Invoice) -> None:
         return
 
     line_items = list(invoice.line_items)
+    previous_balance = await unpaid_from_earlier(db, invoice)
     pdf_bytes = pdf_service.render_pdf(
         "invoice.html",
         {
@@ -250,6 +254,8 @@ async def render_invoice_pdf(db: AsyncSession, invoice: Invoice) -> None:
             "unit": unit,
             "property": property_record,
             "balance": invoice.balance,
+            "previous_balance": previous_balance,
+            "total_to_pay": invoice.balance + previous_balance,
             "generated_at": date.today(),
         },
     )
@@ -278,6 +284,14 @@ async def _notify_tenant(db: AsyncSession, invoice: Invoice, tenancy: Tenancy) -
                 url=file_service.to_url(record), filename=record.filename
             )
 
+    earlier = await unpaid_from_earlier(db, invoice)
+    parts = [f"This month: KES {pdf_service.format_kes(invoice.total)}"]
+    if invoice.amount_paid > 0:
+        parts.append(f"Already paid in advance: KES {pdf_service.format_kes(invoice.amount_paid)}")
+    if earlier > 0:
+        parts.append(f"Unpaid from earlier invoices: KES {pdf_service.format_kes(earlier)}")
+    parts.append(f"Total to pay: KES {pdf_service.format_kes(invoice.balance + earlier)}")
+
     await notification_service.send(
         db,
         recipient=notification_service.Recipient.for_tenant(tenant),
@@ -285,8 +299,7 @@ async def _notify_tenant(db: AsyncSession, invoice: Invoice, tenancy: Tenancy) -
         title=f"Invoice {invoice.reference_code}",
         body=(
             f"Your rent invoice for {invoice.period_start.strftime('%B %Y')} is ready. "
-            f"Total due: KES {pdf_service.format_kes(invoice.total)}, "
-            f"payable by {invoice.due_date.strftime('%d %b %Y')}."
+            f"{'. '.join(parts)}, payable by {invoice.due_date.strftime('%d %b %Y')}."
         ),
         channels=[NotificationChannel.WHATSAPP, NotificationChannel.SMS],
         attachment=attachment,
@@ -347,3 +360,38 @@ async def open_invoices_for_tenancy(db: AsyncSession, tenancy_id: uuid.UUID) -> 
         .order_by(Invoice.due_date)
     )
     return list(rows)
+
+
+async def apply_payment(db: AsyncSession, payment: Payment, amount: Decimal) -> Decimal:
+    """Put `amount` of this payment against open invoices; return what is left over."""
+    remaining = Decimal(amount)
+    for invoice in await open_invoices_for_tenancy(db, payment.tenancy_id):
+        if remaining <= 0:
+            break
+        owed = Decimal(invoice.total) - Decimal(invoice.amount_paid)
+        if owed <= 0:
+            continue
+        applied = min(owed, remaining)
+        invoice.amount_paid = Decimal(invoice.amount_paid) + applied
+        invoice.status = recalculate_status(invoice)
+        remaining -= applied
+        if payment.invoice_id is None:
+            payment.invoice_id = invoice.id
+    await db.flush()
+    return remaining
+
+
+async def apply_credit(db: AsyncSession, tenancy_id: uuid.UUID) -> None:
+    """Spend any money a tenant paid in advance, oldest payment first."""
+    payments = await db.scalars(
+        select(Payment)
+        .where(
+            Payment.tenancy_id == tenancy_id,
+            Payment.status == PaymentStatus.CONFIRMED,
+            Payment.unapplied_amount > 0,
+        )
+        .order_by(Payment.payment_date, Payment.created_at)
+    )
+    for payment in payments.all():
+        payment.unapplied_amount = await apply_payment(db, payment, payment.unapplied_amount)
+    await db.flush()
