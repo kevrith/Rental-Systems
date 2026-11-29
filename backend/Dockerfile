@@ -20,7 +20,9 @@ RUN printf 'Acquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/99force-ipv4 \
 # for. No compiler is installed: psycopg2-binary and asyncpg both ship manylinux
 # wheels, so gcc and libpq-dev would only add ~60 packages of build tooling that
 # never gets used.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# `upgrade` first: the base image lags Debian's security fixes between its own
+# rebuilds, so pull the current patches at build time.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     curl \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \

@@ -36,7 +36,7 @@ RUN npm run build
 # to Vercel. This stage is what an image tagged `rentflow-frontend` should
 # actually contain if anyone ever does ship it — the static build output
 # behind a plain web server, nothing else.
-FROM nginx:1.27-alpine AS production
+FROM nginx:1.30-alpine AS production
 
 # The image's own Alpine packages (openssl, libxml2, zlib...) lag the distro's
 # security fixes between nginx's own release cycles; pull current patches at

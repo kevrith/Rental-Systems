@@ -1,0 +1,19 @@
+# Keep secrets and local-only files out of the image. Compose supplies `.env` at
+# run time (`env_file`), and hosting platforms supply their own variables.
+.env
+.env.*
+!.env.example
+
+# Local environment, caches and test output
+.venv
+venv
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+coverage.xml
+celerybeat-schedule*
+
+# Files written by a locally running app
+var
