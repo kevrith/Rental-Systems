@@ -30,7 +30,13 @@ from app.models.session import TokenPurpose, VerificationToken
 from app.models.tenant import Tenancy, TenancyCoTenant, TenancyStatus, Tenant
 from app.models.user import DEFAULT_INACTIVITY_TIMEOUT_MINUTES, User, UserRole
 from app.schemas.auth import MessageResponse, TokenResponse
-from app.schemas.billing import BankInstructions, InvoiceRead, PaymentRead, PortalPaymentMethods
+from app.schemas.billing import (
+    BankInstructions,
+    InvoiceRead,
+    PaymentClaimRequest,
+    PaymentRead,
+    PortalPaymentMethods,
+)
 from app.schemas.handover import HandoverCode, HandoverLink
 from app.schemas.maintenance import MaintenanceRate
 from app.schemas.operations import (
@@ -50,6 +56,8 @@ from app.services import (
     notification_service,
     operations_service,
     otp_service,
+    payment_claim_service,
+    payment_instructions,
     payment_service,
     session_service,
     tenant_service,
@@ -496,6 +504,31 @@ async def pay_rent(
     return PortalPayResponse(payment_id=payment.id, reference_code=payment.reference_code, message=message)
 
 
+@router.post("/payment-claims", response_model=PaymentRead, status_code=status.HTTP_201_CREATED)
+async def claim_payment(
+    payload: PaymentClaimRequest,
+    request: Request,
+    tenant: Tenant = Depends(get_current_tenant),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Payment:
+    """ "I have paid": the tenant's M-Pesa code, held for the landlord to check."""
+    tenancy = await _active_tenancy(db, tenant)
+    if tenancy is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="You have no active tenancy to pay for"
+        )
+    context = await _operator_context(db, tenant, current_user)
+    return await payment_claim_service.submit_claim(
+        db,
+        context,
+        tenancy=tenancy,
+        amount=payload.amount,
+        text=payload.code_or_message,
+        request=request,
+    )
+
+
 @router.get("/payment-methods", response_model=PortalPaymentMethods)
 async def portal_payment_methods(
     tenant: Tenant = Depends(get_current_tenant), db: AsyncSession = Depends(get_db)
@@ -513,9 +546,21 @@ async def portal_payment_methods(
     # app. On PAYBILL or MANUAL the tenant pays the landlord the way they always
     # have, and the payment is recorded rather than pushed.
     creds = await mpesa_service.credentials_for(db, organization) if organization else None
+    tenancy = await _active_tenancy(db, tenant)
+    unit = await db.get(Unit, tenancy.unit_id) if tenancy else None
+    instructions = (
+        payment_instructions.instructions_for(
+            organization,
+            unit_number=unit.unit_number if unit else None,
+            tenancy_reference=tenancy.reference_code,
+        )
+        if organization and tenancy
+        else None
+    )
     return PortalPaymentMethods(
         mpesa=creds is not None,
         bank_transfer=bool(bank.get("configured")),
+        instructions=instructions,
     )
 
 

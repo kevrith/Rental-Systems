@@ -185,6 +185,13 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     mpesa_shortcode: Mapped[str | None] = mapped_column(String(16), nullable=True)
     mpesa_phone_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     mpesa_account_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Whether `mpesa_shortcode` is a paybill or a till: tenants are told different
+    # menu steps, and Daraja takes a different transaction type for each.
+    mpesa_shortcode_type: Mapped[str] = mapped_column(
+        String(8), default="paybill", server_default="paybill", nullable=False
+    )
+    # Tills only: the store number Daraja knows the till's business by.
+    mpesa_store_number: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     # Daraja API credentials, present only in AUTOMATED mode. Encrypted with the
     # organisation's own key — these move that landlord's money, and a leak of

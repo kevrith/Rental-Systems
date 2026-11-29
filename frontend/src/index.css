@@ -1,10 +1,9 @@
 @import 'tailwindcss';
 
 /*
- * Dark mode (Sprint 26A) is class-based, not OS-preference-based: toggled by
- * `.dark` on <html> (see `src/store/theme-store.ts`), so a user's choice
- * sticks regardless of what their OS is set to. `&:where(.dark, .dark *)`
- * is the Tailwind 4 idiom for "this element or an ancestor has `.dark`."
+ * Dark mode is switched off: nothing sets `.dark`. This line must stay. Without
+ * it Tailwind's `dark:` utilities, still present in some components, would
+ * follow the device setting again.
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -64,10 +63,6 @@
   color-scheme: light;
 }
 
-html.dark {
-  color-scheme: dark;
-}
-
 html,
 body,
 #root {
@@ -98,11 +93,6 @@ body {
   background-color: var(--color-slate-50);
   color: var(--color-slate-900);
   -webkit-font-smoothing: antialiased;
-}
-
-html.dark body {
-  background-color: var(--color-slate-950);
-  color: var(--color-slate-100);
 }
 
 /* Touch targets stay at 44px on mobile — the caretaker PWA is used one-thumbed

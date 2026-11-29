@@ -226,7 +226,7 @@ export const TENANCY_STATUS_TONE: Record<string, BadgeTone> = {
 }
 
 export const INVOICE_STATUS_TONE: Record<string, BadgeTone> = {
-  pending: 'neutral',
+  pending: 'warn',
   partially_paid: 'warn',
   paid: 'success',
   overdue: 'danger',
@@ -480,7 +480,7 @@ export function EmptyState({
   return (
     <div className={cn('flex flex-col items-center gap-3 px-6 py-14 text-center', className)}>
       {icon && (
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-500">
           {icon}
         </div>
       )}
@@ -500,7 +500,7 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn('h-5 w-5 animate-spin text-slate-400', className)} aria-label="Loading" />
+  return <Loader2 className={cn('h-5 w-5 animate-spin text-slate-500', className)} aria-label="Loading" />
 }
 
 export function PageLoader() {
@@ -576,7 +576,7 @@ export function Dialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
           >
             <X className="h-5 w-5" />
           </button>

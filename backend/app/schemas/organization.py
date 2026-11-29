@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models.organization import (
     MpesaCollectionMode,
@@ -150,6 +150,8 @@ class MpesaSetupRequest(BaseModel):
 
     mode: MpesaCollectionMode
     shortcode: str | None = Field(default=None, max_length=16)
+    shortcode_type: str = Field(default="paybill", pattern="^(paybill|till)$")
+    store_number: str | None = Field(default=None, max_length=16)
     phone_number: str | None = Field(default=None, max_length=32)
     account_label: str | None = Field(
         default=None,
@@ -164,12 +166,24 @@ class MpesaSetupRequest(BaseModel):
     initiator_name: str | None = Field(default=None, max_length=128)
     security_credential: str | None = Field(default=None, max_length=2048)
 
+    @model_validator(mode="after")
+    def _an_automated_till_needs_its_store_number(self) -> "MpesaSetupRequest":
+        if (
+            self.mode == MpesaCollectionMode.AUTOMATED
+            and self.shortcode_type == "till"
+            and not (self.store_number or "").strip()
+        ):
+            raise ValueError("A till with API access needs its store number")
+        return self
+
 
 class MpesaSetupStatus(BaseModel):
     """What is configured, never the secrets themselves."""
 
     mode: MpesaCollectionMode
     shortcode: str | None
+    shortcode_type: str
+    store_number: str | None
     phone_number: str | None
     account_label: str | None
     daraja_environment: str

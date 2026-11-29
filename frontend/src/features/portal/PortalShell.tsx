@@ -1,10 +1,14 @@
+import { useQuery } from '@tanstack/react-query'
 import { CreditCard, FileText, Home, LogOut, PenLine, Settings, Wrench } from 'lucide-react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 
+import { portalApi } from '@/api'
 import { authApi } from '@/api/auth'
 import { InstallPrompt } from '@/components/InstallPrompt'
+import { AppHeader } from '@/components/ui/layout'
 import { useInactivityLogout } from '@/hooks/use-inactivity-logout'
 import { cn } from '@/lib/cn'
+import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
 
 const TABS = [
@@ -27,6 +31,10 @@ export function PortalShell() {
 
   useInactivityLogout()
 
+  // Only for the organisation's name; the header still renders without it.
+  const home = useQuery({ queryKey: queryKeys.portalHome, queryFn: portalApi.home })
+  const firstName = user?.full_name?.trim().split(/\s+/)[0]
+
   const logout = async () => {
     try {
       await authApi.logout(useAuthStore.getState().refreshToken)
@@ -39,33 +47,31 @@ export function PortalShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-slate-900">
-            {user?.full_name ?? 'My tenancy'}
-          </p>
-          <p className="text-xs text-slate-500">Tenant portal</p>
-        </div>
-        <div className="flex items-center gap-1">
-          <Link
-            to="/portal/privacy"
-            aria-label="Privacy settings"
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-          >
-            <Settings className="h-5 w-5" />
-          </Link>
-          <button
-            type="button"
-            onClick={logout}
-            aria-label="Log out"
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-danger-600"
-          >
-            <LogOut className="h-5 w-5" />
-          </button>
-        </div>
-      </header>
+      <AppHeader
+        title={home.data?.organization_name ?? 'Tenant portal'}
+        subtitle={firstName ? `Hello, ${firstName}` : undefined}
+        actions={
+          <>
+            <Link
+              to="/portal/privacy"
+              aria-label="Privacy settings"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <Settings className="h-5 w-5" />
+            </Link>
+            <button
+              type="button"
+              onClick={logout}
+              aria-label="Log out"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-danger-600"
+            >
+              <LogOut className="h-5 w-5" />
+            </button>
+          </>
+        }
+      />
 
-      <main className="min-w-0 flex-1 px-4 py-5 pb-24">
+      <main className="mx-auto w-full min-w-0 max-w-lg flex-1 px-4 py-5 pb-24">
         <Outlet />
       </main>
 
@@ -82,7 +88,7 @@ export function PortalShell() {
                 className={({ isActive }) =>
                   cn(
                     'flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium transition-colors',
-                    isActive ? 'text-brand-700' : 'text-slate-400 hover:text-slate-600',
+                    isActive ? 'text-brand-700' : 'text-slate-500 hover:text-slate-700',
                   )
                 }
               >

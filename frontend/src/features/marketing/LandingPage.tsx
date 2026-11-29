@@ -27,7 +27,6 @@ import {
 import { Fragment, useState, type ReactNode } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 
-import { ThemeToggle } from '@/components/ThemeToggle'
 import { linkButtonClass } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { amount } from '@/lib/format'
@@ -149,7 +148,6 @@ function MarketingNav() {
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
-          <ThemeToggle />
           {/* Hidden by the wrapper, not by a `hidden` on the links themselves:
               `linkButtonClass` sets `inline-flex`, and Tailwind orders that
               after `hidden`, so the utility would lose on the element. */}

@@ -58,6 +58,10 @@ export function PendingApprovalPanel() {
   const rows = pending.data ?? []
   if (!canApprove || rows.length === 0) return null
 
+  // Only one of them can be right, so say so before either is accepted.
+  const codes = rows.map((row) => row.claimed_code).filter(Boolean)
+  const shared = new Set(codes.filter((code, index) => codes.indexOf(code) !== index))
+
   return (
     <>
       <Card className="mb-4 border-warn-200">
@@ -66,12 +70,11 @@ export function PendingApprovalPanel() {
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warn-600" aria-hidden />
             <div>
               <p className="text-sm font-semibold text-slate-900">
-                {rows.length} cash {rows.length === 1 ? 'payment needs' : 'payments need'} your
-                approval
+                {`${rows.length} ${rows.length === 1 ? 'payment needs' : 'payments need'} your approval`}
               </p>
               <p className="text-xs text-slate-500">
-                These are recorded but not banked. Nothing is credited to the tenant, and no
-                receipt has been sent, until you approve.
+                Nothing is credited to the tenant, and no receipt is sent, until you approve. A
+                code sent by a tenant is not proof: check it against your M-Pesa messages first.
               </p>
             </div>
           </div>
@@ -93,9 +96,17 @@ export function PendingApprovalPanel() {
                     </span>
                   </p>
                   <p className="text-xs text-slate-500">
-                    {payment.reference_code} · recorded by{' '}
-                    {payment.recorded_by_name ?? 'someone'} · {dateTime(payment.created_at)}
+                    {payment.reference_code} ·{' '}
+                    {payment.claimed_code
+                      ? `M-Pesa code ${payment.claimed_code} · sent by the tenant`
+                      : `Cash · recorded by ${payment.recorded_by_name ?? 'someone'}`}{' '}
+                    · {dateTime(payment.created_at)}
                   </p>
+                  {payment.claimed_code && shared.has(payment.claimed_code) && (
+                    <p className="text-xs font-medium text-danger-700">
+                      Another waiting payment has this same code. Check who paid.
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge tone="warn">Held</Badge>
@@ -128,8 +139,12 @@ export function PendingApprovalPanel() {
       <Dialog
         open={rejecting !== null}
         onClose={() => setRejecting(null)}
-        title="Reject this cash payment?"
-        description="Nothing will be credited to the tenant, and the person who recorded it will be told why."
+        title={rejecting?.claimed_code ? 'Reject this M-Pesa payment?' : 'Reject this cash payment?'}
+        description={
+          rejecting?.claimed_code
+            ? 'Nothing will be credited, and the tenant will be told why.'
+            : 'Nothing will be credited to the tenant, and the person who recorded it will be told why.'
+        }
         footer={
           <>
             <Button variant="ghost" onClick={() => setRejecting(null)}>

@@ -61,10 +61,10 @@ export function StatCard({
     <div className="rounded-card border border-slate-200 bg-white p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-slate-500">{label}</p>
-        {icon && <span className="text-slate-300">{icon}</span>}
+        {icon && <span className="text-slate-500">{icon}</span>}
       </div>
       <p className={`mt-1.5 text-2xl font-semibold tracking-tight ${toneClass}`}>{value}</p>
-      {hint && <p className="mt-0.5 text-xs text-slate-400">{hint}</p>}
+      {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
     </div>
   )
 }

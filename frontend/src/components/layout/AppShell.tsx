@@ -50,7 +50,6 @@ import { SyncIndicator } from '@/components/SyncIndicator'
 import { Badge, Button } from '@/components/ui'
 import { CommandPalette } from '@/components/CommandPalette'
 import { InstallPrompt } from '@/components/InstallPrompt'
-import { ThemeToggle } from '@/components/ThemeToggle'
 import { ChangelogWidget } from '@/features/success/ChangelogWidget'
 import { HelpPanel } from '@/features/success/HelpPanel'
 import { MilestoneCelebration } from '@/features/success/MilestoneCelebration'
@@ -474,8 +473,6 @@ export function AppShell() {
           >
             <HelpCircle className="h-5 w-5" />
           </button>
-
-          <ThemeToggle />
 
           <ChangelogWidget />
 

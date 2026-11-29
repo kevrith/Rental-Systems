@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { format, parseISO } from 'date-fns'
 import {
   AlertCircle,
   CalendarClock,
@@ -26,7 +27,6 @@ import {
   CardTitle,
   Dialog,
   Field,
-  INVOICE_STATUS_TONE,
   Input,
   PageLoader,
   Skeleton,
@@ -34,7 +34,10 @@ import {
   Textarea,
   linkButtonClass,
 } from '@/components/ui'
+import { HeadlinePanel, ListRow } from '@/components/ui/layout'
 import { errorMessage, humanize, kes, shortDate } from '@/lib/format'
+import { HowToPay } from '@/features/portal/HowToPay'
+import { invoiceDisplayStatus } from '@/lib/invoice-status'
 import { queryKeys } from '@/lib/query-client'
 
 export function PortalHomePage() {
@@ -63,13 +66,15 @@ export function PortalHomePage() {
   const data = home.data
   const owing = Number(data.balance) > 0
   // ISO dates compare correctly as strings; `en-CA` gives today's local date in that shape.
-  const overdue = !!data.next_due_date && data.next_due_date < new Date().toLocaleDateString('en-CA')
+  const today = new Date().toLocaleDateString('en-CA')
+  // A cleared balance is never overdue, whatever date is still on record.
+  const overdue = owing && !!data.next_due_date && data.next_due_date < today
 
   if (!data.tenancy_id) {
     return (
       <Card>
         <CardBody className="flex flex-col items-center gap-2 py-12 text-center">
-          <Home className="h-8 w-8 text-slate-300" />
+          <Home className="h-8 w-8 text-slate-500" />
           <p className="font-medium text-slate-900">No active tenancy</p>
           <p className="max-w-sm text-sm text-slate-500">
             Your tenancy with {data.organization_name} has ended. You can still download your past
@@ -86,63 +91,51 @@ export function PortalHomePage() {
   return (
     <div className="space-y-5">
       {/* Balance is the first thing a tenant opens this app to see. */}
-      <Card className={owing ? 'border-danger-100' : 'border-money-100'}>
-        <CardBody className="text-center">
-          <p className="text-sm text-slate-500">
-            {owing ? 'You currently owe' : 'Your balance'}
-          </p>
-          <p
-            className={`mt-1 text-4xl font-semibold tracking-tight ${
-              owing ? 'text-danger-700' : 'text-money-700'
-            }`}
-          >
-            {kes(data.balance)}
-          </p>
-          {data.next_due_date && owing && (
-            <p
-              className={`mt-1 flex items-center justify-center gap-1.5 text-sm ${
-                overdue ? 'text-danger-700' : 'text-slate-500'
-              }`}
-            >
-              <CalendarClock className="h-4 w-4" />
-              {`${overdue ? 'Overdue since' : 'Due'} ${shortDate(data.next_due_date)}`}
-            </p>
-          )}
-          {!owing && (
-            <p className="mt-1 flex items-center justify-center gap-1.5 text-sm text-money-700">
+      <HeadlinePanel
+        label={owing ? 'Balance due' : 'Your balance'}
+        value={kes(data.balance)}
+        badge={!owing ? 'Paid up' : overdue ? 'Overdue' : data.next_due_date ? 'Due' : undefined}
+        badgeTone={!owing ? 'success' : overdue ? 'danger' : 'neutral'}
+        detail={
+          !owing ? (
+            <p className="flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4" />
               You are fully paid up
             </p>
-          )}
-
-          {methods.data?.mpesa && (
-            <Button
-              size="lg"
-              variant={owing ? 'success' : 'outline'}
-              className="mt-4 w-full justify-center"
-              icon={<Smartphone className="h-5 w-5" />}
-              onClick={() => setPayOpen(true)}
-            >
-              Pay rent with M-Pesa
-            </Button>
-          )}
-          {methods.data?.bank_transfer && (
-            <button
-              type="button"
-              className="mt-2 text-sm text-brand-600 hover:underline"
-              onClick={() => setBankOpen(true)}
-            >
-              Pay by bank transfer instead
-            </button>
-          )}
-          {methods.data && !methods.data.mpesa && !methods.data.bank_transfer && (
-            <p className="mt-4 text-sm text-slate-500">
-              Pay {data.organization_name} the way you normally do. Your receipts and balance will
-              still appear here once they record it.
+          ) : data.next_due_date ? (
+            <p className="flex items-center gap-1.5">
+              <CalendarClock className="h-4 w-4" />
+              {`${overdue ? 'Overdue since' : 'Due'} ${shortDate(data.next_due_date)}`}
             </p>
-          )}
-        </CardBody>
-      </Card>
+          ) : undefined
+        }
+      >
+        {methods.data?.mpesa && (
+          <button type="button" className={PANEL_BUTTON} onClick={() => setPayOpen(true)}>
+            <Smartphone className="h-5 w-5" />
+            Pay rent with M-Pesa
+          </button>
+        )}
+        {methods.data?.bank_transfer && (
+          <button
+            type="button"
+            className="min-h-11 w-full text-sm font-medium underline underline-offset-2"
+            onClick={() => setBankOpen(true)}
+          >
+            Pay by bank transfer instead
+          </button>
+        )}
+        {methods.data && !methods.data.mpesa && !methods.data.bank_transfer && !methods.data.instructions && (
+          <p className="text-sm">
+            Pay {data.organization_name} the way you normally do. Your receipts and balance will
+            still appear here once they record it.
+          </p>
+        )}
+      </HeadlinePanel>
+
+      {methods.data?.instructions && (
+        <HowToPay instructions={methods.data.instructions} amount={data.balance} />
+      )}
 
       <Card>
         <CardHeader>
@@ -175,24 +168,27 @@ export function PortalHomePage() {
           </CardBody>
         ) : invoices.data?.length ? (
           <ul className="divide-y divide-slate-100">
-            {invoices.data.slice(0, 5).map((invoice) => (
-              <li key={invoice.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900">
-                    {shortDate(invoice.period_start)}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    {invoice.reference_code} · due {shortDate(invoice.due_date)}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-medium">{kes(invoice.total)}</p>
-                  <Badge tone={INVOICE_STATUS_TONE[invoice.status] ?? 'neutral'}>
-                    {humanize(invoice.status)}
-                  </Badge>
-                </div>
-              </li>
-            ))}
+            {invoices.data.slice(0, 5).map((invoice) => {
+              const status = invoiceDisplayStatus(invoice, today)
+              return (
+                <ListRow
+                  key={invoice.id}
+                  title={format(parseISO(invoice.period_start), 'MMMM yyyy')}
+                  subtitle={
+                    <>
+                      <p>
+                        {invoice.reference_code} · due {shortDate(invoice.due_date)}
+                      </p>
+                      {invoice.status === 'partially_paid' && (
+                        <p>balance {kes(Number(invoice.total) - Number(invoice.amount_paid))}</p>
+                      )}
+                    </>
+                  }
+                  value={kes(invoice.total)}
+                  badge={<Badge tone={status.tone}>{status.label}</Badge>}
+                />
+              )
+            })}
           </ul>
         ) : (
           <CardBody>
@@ -214,7 +210,7 @@ export function PortalHomePage() {
           onClick={() => setVacateOpen(true)}
           className="flex flex-col items-center gap-1.5 rounded-card border border-slate-200 bg-white px-3 py-4 text-center text-xs font-medium text-slate-700 shadow-sm hover:border-brand-300"
         >
-          <LogOut className="h-5 w-5 text-slate-400" />
+          <LogOut className="h-5 w-5 text-slate-500" />
           Give notice
         </button>
       </div>
@@ -230,6 +226,9 @@ export function PortalHomePage() {
     </div>
   )
 }
+
+const PANEL_BUTTON =
+  'flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-white px-4 text-base font-semibold text-brand-700 hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
 
 /** Two taps to an M-Pesa prompt (US-029). */
 function PayDialog({
@@ -513,8 +512,8 @@ function VacateDialog({ open, onClose }: { open: boolean; onClose: () => void })
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="text-slate-500">{label}</span>
-      <span className="text-right font-medium text-slate-900">{value}</span>
+      <span className="shrink-0 text-slate-500">{label}</span>
+      <span className="min-w-0 break-words text-right font-medium text-slate-900">{value}</span>
     </div>
   )
 }

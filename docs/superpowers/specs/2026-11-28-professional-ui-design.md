@@ -1,7 +1,7 @@
 # Professional interface for every user type
 
-Status: awaiting approval. Apart from making light the default theme, nothing
-here is built.
+Status: approved by Kelvin on 2026-11-29. Apart from making light the default
+theme, nothing here is built.
 
 ## Why
 

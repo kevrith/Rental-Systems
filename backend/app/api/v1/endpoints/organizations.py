@@ -85,6 +85,8 @@ def _mpesa_status(organization: Organization) -> MpesaSetupStatus:
     return MpesaSetupStatus(
         mode=organization.mpesa_collection_mode,
         shortcode=organization.mpesa_shortcode,
+        shortcode_type=organization.mpesa_shortcode_type,
+        store_number=organization.mpesa_store_number,
         phone_number=organization.mpesa_phone_number,
         account_label=organization.mpesa_account_label,
         daraja_environment=organization.daraja_environment,
@@ -124,6 +126,8 @@ async def save_mpesa_setup(
     organization = context.organization
     organization.mpesa_collection_mode = payload.mode
     organization.mpesa_shortcode = payload.shortcode
+    organization.mpesa_shortcode_type = payload.shortcode_type
+    organization.mpesa_store_number = payload.store_number
     organization.mpesa_phone_number = payload.phone_number
     organization.mpesa_account_label = payload.account_label
     organization.daraja_environment = payload.daraja_environment
@@ -163,7 +167,14 @@ async def save_mpesa_setup(
         actor=context.user,
         summary=f"M-Pesa collection set to {payload.mode.value}",
         # The values are never recorded, only which ones were replaced.
-        changes={"credentials_replaced": secrets_written, "shortcode": payload.shortcode},
+        changes={
+            "credentials_replaced": secrets_written,
+            "shortcode": payload.shortcode,
+            "shortcode_type": payload.shortcode_type,
+            "store_number": payload.store_number,
+            "phone_number": payload.phone_number,
+            "account_label": payload.account_label,
+        },
     )
     await db.commit()
     await db.refresh(organization)

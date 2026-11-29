@@ -269,6 +269,10 @@ export interface Payment {
   method: PaymentMethod
   status: PaymentStatus
   mpesa_receipt: string | null
+  /** A code the tenant sent that nobody has accepted yet. */
+  claimed_code?: string | null
+  /** True only while the payment is held for someone to accept or reject. */
+  requires_approval?: boolean
   bank_reference: string | null
   phone_number: string | null
   failure_reason: string | null
@@ -2541,6 +2545,8 @@ export type MpesaCollectionMode = 'automated' | 'paybill' | 'manual'
 export interface MpesaSetupStatus {
   mode: MpesaCollectionMode
   shortcode: string | null
+  shortcode_type: 'paybill' | 'till'
+  store_number: string | null
   phone_number: string | null
   account_label: string | null
   daraja_environment: string
@@ -2555,9 +2561,17 @@ export interface MpesaTestResult {
   verified_at: string | null
 }
 
+/** Where to send rent by hand: the landlord's own paybill, till or number. */
+export interface PaymentInstructions {
+  kind: 'paybill' | 'till' | 'phone'
+  number: string
+  account_number: string | null
+}
+
 export interface PortalPaymentMethods {
   mpesa: boolean
   bank_transfer: boolean
+  instructions?: PaymentInstructions | null
 }
 
 export interface BankStatementRow {

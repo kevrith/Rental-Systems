@@ -18,6 +18,7 @@ import { portalApi } from '@/api'
 import { authApi } from '@/api/auth'
 import type { MaintenanceRequest, MaintenanceStatus } from '@/api/types'
 import { FileUpload, type UploadedFile } from '@/components/FileUpload'
+import { PageHeader } from '@/components/PageHeader'
 import { SignaturePad } from '@/components/SignaturePad'
 import {
   Alert,
@@ -38,6 +39,7 @@ import {
   Skeleton,
   Textarea,
 } from '@/components/ui'
+import { ListRow } from '@/components/ui/layout'
 import { dateTime, errorMessage, humanize, kes, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 
@@ -48,7 +50,7 @@ export function PortalPaymentsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold text-slate-900">Payment history</h1>
+      <PageHeader title="Payment history" />
 
       <Card>
         {payments.isPending ? (
@@ -60,34 +62,47 @@ export function PortalPaymentsPage() {
         ) : payments.data?.length ? (
           <ul className="divide-y divide-slate-100">
             {payments.data.map((payment) => (
-              <li key={payment.id} className="flex items-start justify-between gap-3 px-5 py-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">{kes(payment.amount)}</p>
-                  <p className="text-xs text-slate-500">
-                    {humanize(payment.method)}
-                    {payment.mpesa_receipt && ` · ${payment.mpesa_receipt}`}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    {payment.paid_at ? dateTime(payment.paid_at) : shortDate(payment.created_at)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  <Badge tone={PAYMENT_STATUS_TONE[payment.status] ?? 'neutral'}>
-                    {humanize(payment.status)}
-                  </Badge>
-                  {payment.receipt_url && (
+              <ListRow
+                key={payment.id}
+                title={payment.method === 'mpesa' ? 'M-Pesa' : humanize(payment.method)}
+                subtitle={
+                  <>
+                    {(payment.mpesa_receipt ?? payment.claimed_code) && (
+                      <p>{payment.mpesa_receipt ?? payment.claimed_code}</p>
+                    )}
+                    {payment.claimed_code && payment.status === 'cancelled' && (
+                      <p className="text-danger-700">Not accepted: {payment.failure_reason}</p>
+                    )}
+                    <p>
+                      {payment.paid_at ? dateTime(payment.paid_at) : shortDate(payment.created_at)}
+                    </p>
+                  </>
+                }
+                value={kes(payment.amount)}
+                badge={
+                  payment.requires_approval ? (
+                    <Badge tone="warn">Waiting</Badge>
+                  ) : (
+                    <Badge tone={PAYMENT_STATUS_TONE[payment.status] ?? 'neutral'}>
+                      {humanize(payment.status)}
+                    </Badge>
+                  )
+                }
+                action={
+                  payment.receipt_url && (
                     <a
                       href={payment.receipt_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
+                      data-touch-target
+                      className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-brand-600 hover:underline"
                     >
                       <Download className="h-3.5 w-3.5" />
                       Receipt
                     </a>
-                  )}
-                </div>
-              </li>
+                  )
+                }
+              />
             ))}
           </ul>
         ) : (
@@ -116,7 +131,7 @@ export function PortalDocumentsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold text-slate-900">My documents</h1>
+      <PageHeader title="My documents" />
 
       {documents.isPending ? (
         <Card>
@@ -135,24 +150,13 @@ export function PortalDocumentsPage() {
             </CardHeader>
             <ul className="divide-y divide-slate-100">
               {items?.map((document) => (
-                <li key={document.id}>
-                  <a
-                    href={document.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    data-touch-target
-                    className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <FileText className="h-4 w-4 shrink-0 text-slate-400" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm text-slate-900">{document.filename}</p>
-                        <p className="text-xs text-slate-400">{shortDate(document.created_at)}</p>
-                      </div>
-                    </div>
-                    <Download className="h-4 w-4 shrink-0 text-brand-600" />
-                  </a>
-                </li>
+                <ListRow
+                  key={document.id}
+                  href={document.url}
+                  title={document.filename}
+                  subtitle={shortDate(document.created_at)}
+                  action={<Download className="h-4 w-4 text-brand-600" />}
+                />
               ))}
             </ul>
           </Card>
@@ -179,12 +183,14 @@ export function PortalMaintenancePage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-slate-900">Maintenance</h1>
-        <Button size="sm" icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
-          Report
-        </Button>
-      </div>
+      <PageHeader
+        title="Maintenance"
+        actions={
+          <Button icon={<Plus className="h-4 w-4" />} onClick={() => setOpen(true)}>
+            Report
+          </Button>
+        }
+      />
 
       {requests.isPending ? (
         <Card>
@@ -203,7 +209,7 @@ export function PortalMaintenancePage() {
                   <div className="min-w-0">
                     <p className="font-medium text-slate-900">{request.title}</p>
                     <p className="mt-0.5 text-sm text-slate-600">{request.description}</p>
-                    <p className="mt-1.5 text-xs text-slate-400">
+                    <p className="mt-1.5 text-xs text-slate-500">
                       {request.reference_code} · {shortDate(request.created_at)}
                     </p>
                     {request.info_requested && (
@@ -295,7 +301,7 @@ function MaintenanceProgress({ status }: { status: MaintenanceStatus }) {
           />
           <span
             className={
-              index <= current ? 'text-[10px] text-slate-600' : 'text-[10px] text-slate-300'
+              index <= current ? 'text-[10px] text-slate-600' : 'text-[10px] text-slate-500'
             }
           >
             {step.label}
@@ -350,7 +356,7 @@ function RateJob({ request }: { request: MaintenanceRequest }) {
               className={
                 rating !== null && value <= rating
                   ? 'h-6 w-6 fill-warn-400 text-warn-400'
-                  : 'h-6 w-6 text-slate-300'
+                  : 'h-6 w-6 text-slate-500'
               }
             />
           </button>
@@ -456,7 +462,7 @@ function ReportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           />
         </Field>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Type">
             <Select value={category} onChange={(event) => setCategory(event.target.value)}>
               {CATEGORIES.map((value) => (
@@ -529,7 +535,7 @@ export function PortalPrivacyPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-lg font-semibold text-slate-900">Your data</h1>
+      <PageHeader title="Your data" />
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
@@ -641,7 +647,7 @@ export function PortalSignaturePage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold text-slate-900">My signature</h1>
+      <PageHeader title="My signature" />
 
       <Card>
         <CardBody className="space-y-4">
@@ -674,6 +680,7 @@ export function PortalSignaturePage() {
             {saved.data && (
               <Button
                 variant="outline"
+                aria-label="Remove signature"
                 onClick={() => remove.mutate()}
                 loading={remove.isPending}
                 disabled={save.isPending}

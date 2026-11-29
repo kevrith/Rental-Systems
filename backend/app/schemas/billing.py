@@ -1,6 +1,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -88,6 +89,8 @@ class PaymentRead(BaseModel):
     method: PaymentMethod
     status: PaymentStatus
     mpesa_receipt: str | None
+    # A code the tenant sent that nobody has accepted yet.
+    claimed_code: str | None = None
     bank_reference: str | None = None
     phone_number: str | None
     failure_reason: str | None
@@ -129,6 +132,20 @@ class BankInstructions(BaseModel):
     branch: str | None = None
 
 
+class PaymentClaimRequest(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    # The code itself, or the whole confirmation message.
+    code_or_message: str = Field(min_length=1, max_length=1000)
+
+
+class PaymentInstructions(BaseModel):
+    """Where to send rent by hand: the landlord's own paybill, till or number."""
+
+    kind: Literal["paybill", "till", "phone"]
+    number: str
+    account_number: str | None = None
+
+
 class PortalPaymentMethods(BaseModel):
     """Which payment routes this organisation can actually accept.
 
@@ -137,6 +154,7 @@ class PortalPaymentMethods(BaseModel):
 
     mpesa: bool
     bank_transfer: bool
+    instructions: PaymentInstructions | None = None
 
 
 class BankStatementRow(BaseModel):

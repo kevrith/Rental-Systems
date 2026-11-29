@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, Smartphone } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { organizationApi } from '@/api'
-import type { MpesaCollectionMode } from '@/api/types'
+import type { MpesaCollectionMode, MpesaSetupStatus } from '@/api/types'
 import {
   Alert,
   Button,
@@ -49,6 +49,8 @@ export function MpesaSettingsPage() {
 
   const [mode, setMode] = useState<MpesaCollectionMode>('manual')
   const [shortcode, setShortcode] = useState('')
+  const [shortcodeType, setShortcodeType] = useState<'paybill' | 'till'>('paybill')
+  const [storeNumber, setStoreNumber] = useState('')
   const [phoneNumber, setPhoneNumber] = useState('')
   const [accountLabel, setAccountLabel] = useState('')
   const [environment, setEnvironment] = useState('sandbox')
@@ -63,6 +65,8 @@ export function MpesaSettingsPage() {
     if (!setup.data) return
     setMode(setup.data.mode)
     setShortcode(setup.data.shortcode ?? '')
+    setShortcodeType(setup.data.shortcode_type ?? 'paybill')
+    setStoreNumber(setup.data.store_number ?? '')
     setPhoneNumber(setup.data.phone_number ?? '')
     setAccountLabel(setup.data.account_label ?? '')
     setEnvironment(setup.data.daraja_environment)
@@ -73,6 +77,8 @@ export function MpesaSettingsPage() {
       organizationApi.saveMpesaSetup({
         mode,
         shortcode: shortcode || null,
+        shortcode_type: shortcodeType,
+        store_number: storeNumber || null,
         phone_number: phoneNumber || null,
         account_label: accountLabel || null,
         daraja_environment: environment,
@@ -118,7 +124,7 @@ export function MpesaSettingsPage() {
       )}
       {saved && !save.isPending && (
         <Alert tone="success" icon={<CheckCircle2 className="h-4 w-4" />}>
-          Saved.
+          Saved. {save.data && tenantsWillSee(save.data)}
         </Alert>
       )}
 
@@ -166,19 +172,39 @@ export function MpesaSettingsPage() {
             <CardTitle>Your paybill or till</CardTitle>
           </CardHeader>
           <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Short code type" required hint="Tenants are given different M-Pesa steps.">
+              <Select
+                value={shortcodeType}
+                onChange={(e) => setShortcodeType(e.target.value as 'paybill' | 'till')}
+              >
+                <option value="paybill">Paybill</option>
+                <option value="till">Till (Buy Goods)</option>
+              </Select>
+            </Field>
             <Field label="Shortcode" required hint="The paybill or till number tenants pay.">
               <Input value={shortcode} onChange={(e) => setShortcode(e.target.value)} placeholder="174379" />
             </Field>
-            <Field
-              label="Account number to quote"
-              hint="What tenants type as the account. Their unit or tenant reference works well."
-            >
-              <Input
-                value={accountLabel}
-                onChange={(e) => setAccountLabel(e.target.value)}
-                placeholder="Unit number"
-              />
-            </Field>
+            {shortcodeType === 'paybill' && (
+              <Field
+                label="Account number to quote"
+                hint="What tenants type as the account. {unit} becomes their unit number; blank uses their tenancy reference."
+              >
+                <Input
+                  value={accountLabel}
+                  onChange={(e) => setAccountLabel(e.target.value)}
+                  placeholder="{unit}"
+                />
+              </Field>
+            )}
+            {shortcodeType === 'till' && mode === 'automated' && (
+              <Field
+                label="Store number"
+                required
+                hint="From Safaricom, for the till. Needed to send the M-Pesa prompt."
+              >
+                <Input value={storeNumber} onChange={(e) => setStoreNumber(e.target.value)} />
+              </Field>
+            )}
           </CardBody>
         </Card>
       )}
@@ -303,4 +329,20 @@ export function MpesaSettingsPage() {
       )}
     </div>
   )
+}
+
+/** The saved details read back: a wrong number would send rent to a stranger. */
+function tenantsWillSee(saved: MpesaSetupStatus): string {
+  const missing = 'Tenants will not see how to pay until you add a number.'
+  if (saved.mode === 'manual') {
+    return saved.phone_number
+      ? `Tenants will be told: Send Money to ${saved.phone_number}. Check it is right.`
+      : missing
+  }
+  if (!saved.shortcode) return missing
+  if (saved.shortcode_type === 'till') {
+    return `Tenants will be told: Buy Goods, till ${saved.shortcode}. Check it is right.`
+  }
+  const account = saved.account_label || "their tenancy reference"
+  return `Tenants will be told: Pay Bill ${saved.shortcode}, account ${account}. Check it is right.`
 }

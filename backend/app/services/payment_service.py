@@ -9,11 +9,11 @@ consistent.
 
 import logging
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -277,8 +277,11 @@ async def approve_payment(
     to this point the money was recorded but not counted, which is the whole
     point of holding it.
     """
-    payment = assert_in_org(await db.get(Payment, payment_id), context, label="payment")
+    # Locked, so two people accepting at once cannot allocate the money twice.
+    payment = assert_in_org(await db.get(Payment, payment_id, with_for_update=True), context, label="payment")
     _assert_approvable(payment, context)
+    if payment.claimed_code:
+        await _take_claimed_code(db, payment)
 
     payment.requires_approval = False
     payment.approved_by_id = context.user.id
@@ -294,7 +297,10 @@ async def approve_payment(
         entity_type="payment",
         entity_id=payment.id,
         actor=context.user,
-        summary=f"Approved cash payment {payment.reference_code} of KES {format_kes(payment.amount)}",
+        summary=(
+            f"Approved {_held_kind(payment)} payment {payment.reference_code} "
+            f"of KES {format_kes(payment.amount)}"
+        ),
         changes={"note": note},
         request=request,
     )
@@ -313,7 +319,7 @@ async def reject_payment(
 ) -> Payment:
     """Refuse held cash. Nothing is allocated and the tenant is never told it
     was received — because as far as the books are concerned, it was not."""
-    payment = assert_in_org(await db.get(Payment, payment_id), context, label="payment")
+    payment = assert_in_org(await db.get(Payment, payment_id, with_for_update=True), context, label="payment")
     _assert_approvable(payment, context)
 
     payment.requires_approval = False
@@ -324,7 +330,9 @@ async def reject_payment(
     payment.approval_note = reason
 
     recorder = await db.get(User, payment.recorded_by_id) if payment.recorded_by_id else None
-    if recorder is not None:
+    if payment.claimed_code:
+        await _tell_tenant_claim_rejected(db, payment, reason)
+    elif recorder is not None:
         await notification_service.send(
             db,
             recipient=notification_service.Recipient.for_user(recorder),
@@ -346,12 +354,96 @@ async def reject_payment(
         entity_type="payment",
         entity_id=payment.id,
         actor=context.user,
-        summary=f"Rejected cash payment {payment.reference_code}: {reason}",
+        summary=f"Rejected {_held_kind(payment)} payment {payment.reference_code}: {reason}",
         request=request,
     )
     await db.commit()
     await db.refresh(payment)
     return payment
+
+
+def _held_kind(payment: Payment) -> str:
+    """Held payments are either cash awaiting a second signature or a tenant's claim."""
+    return "M-Pesa" if payment.claimed_code else "cash"
+
+
+async def _take_claimed_code(db: AsyncSession, payment: Payment) -> None:
+    """Make a tenant's code the confirmed M-Pesa receipt, unless it is already one.
+
+    The same money may have reached the books another way while the claim waited:
+    staff recorded it, or Daraja confirmed it. Accepting would count it twice.
+    """
+    used = HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="That M-Pesa code is already recorded on another payment. Reject this one.",
+    )
+    if await db.scalar(select(Payment.id).where(Payment.mpesa_receipt == payment.claimed_code)):
+        raise used
+    await _refuse_if_counted_without_a_code(db, payment)
+    payment.mpesa_receipt = payment.claimed_code
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise used from exc
+
+
+async def _refuse_if_counted_without_a_code(db: AsyncSession, claim: Payment) -> None:
+    """Stop a claim being accepted when the same money may already be on the books.
+
+    An app prompt confirmed by the status check, or staff entry without a
+    reference, leaves an M-Pesa payment with no code to compare. A prompt still
+    waiting for Safaricom is the same money about to arrive.
+    """
+    recent = datetime.now(UTC) - timedelta(days=3)
+    other = await db.scalar(
+        select(Payment)
+        .where(
+            Payment.tenancy_id == claim.tenancy_id,
+            Payment.id != claim.id,
+            Payment.method == PaymentMethod.MPESA,
+            Payment.mpesa_receipt.is_(None),
+            Payment.claimed_code.is_(None),
+            func.abs(Payment.amount - claim.amount) < 1,
+            Payment.created_at >= recent,
+            or_(
+                Payment.status == PaymentStatus.CONFIRMED,
+                (Payment.status == PaymentStatus.PENDING) & Payment.mpesa_checkout_request_id.is_not(None),
+            ),
+        )
+        .limit(1)
+    )
+    if other is None:
+        return
+    state = "already recorded" if other.status == PaymentStatus.CONFIRMED else "still waiting for M-Pesa"
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"{other.reference_code}, an M-Pesa payment of KES {format_kes(other.amount)} with no code, "
+            f"is {state} for this tenant. It may be the same money. If it is a different payment, "
+            "record it from Payments and reject this one."
+        ),
+    )
+
+
+async def _tell_tenant_claim_rejected(db: AsyncSession, payment: Payment, reason: str) -> None:
+    tenancy = await db.get(Tenancy, payment.tenancy_id)
+    tenant = await db.get(Tenant, tenancy.tenant_id) if tenancy else None
+    if tenant is None:
+        return
+    await notification_service.send(
+        db,
+        recipient=notification_service.Recipient.for_tenant(tenant),
+        notification_type=NotificationType.PAYMENT_APPROVAL,
+        title="Your M-Pesa payment was not accepted",
+        body=(
+            f"The code {payment.claimed_code} for KES {format_kes(payment.amount)} was not accepted. "
+            f"Reason: {reason}. Your balance has not changed."
+        ),
+        channels=[NotificationChannel.WHATSAPP, NotificationChannel.SMS],
+        entity_type="payment",
+        entity_id=payment.id,
+    )
 
 
 def _assert_approvable(payment: Payment, context: OrgContext) -> None:
@@ -611,6 +703,7 @@ async def handle_callback(db: AsyncSession, body: dict) -> str:
     if payment is None:
         return "No matching payment"
     if payment.status == PaymentStatus.CONFIRMED:
+        await _record_late_receipt(db, payment, result)
         return "Payment already confirmed"
 
     if not result.success:
@@ -665,6 +758,26 @@ async def handle_callback(db: AsyncSession, body: dict) -> str:
         await db.rollback()
         return "Duplicate M-Pesa receipt ignored"
     return "Payment confirmed"
+
+
+async def _record_late_receipt(
+    db: AsyncSession, payment: Payment, result: mpesa_service.CallbackResult
+) -> None:
+    """Keep the M-Pesa code from a callback that lost the race with the status check.
+
+    The status query says a prompt was paid but not under which code. Without the
+    code on record, the same money could later be accepted again from a claim.
+    """
+    if not result.success or not result.mpesa_receipt or payment.mpesa_receipt:
+        return
+    if await db.scalar(select(Payment.id).where(Payment.mpesa_receipt == result.mpesa_receipt)):
+        logger.warning("M-Pesa code for payment %s is already on another payment", payment.id)
+        return
+    payment.mpesa_receipt = result.mpesa_receipt
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
 
 
 async def poll_status(db: AsyncSession, context: OrgContext, payment_id: uuid.UUID) -> Payment:

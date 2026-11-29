@@ -19,7 +19,6 @@ import { Link, useParams } from 'react-router-dom'
 
 import { publicHelpApi } from '@/api'
 import type { HelpArticle } from '@/api/types'
-import { ThemeToggle } from '@/components/ThemeToggle'
 import { Alert, Input, PageLoader, linkButtonClass } from '@/components/ui'
 import { TutorialVideo } from '@/features/success/TutorialVideo'
 import { Logo, MarketingFooter } from '@/features/marketing/MarketingChrome'
@@ -71,7 +70,6 @@ function HelpNav() {
           <Logo compact />
         </Link>
         <div className="flex items-center gap-2">
-          <ThemeToggle />
           {/* Hidden by the wrapper, not by a `hidden` on the link itself:
               `linkButtonClass` sets `inline-flex`, and Tailwind orders that
               after `hidden`, so the utility would lose on the element. */}

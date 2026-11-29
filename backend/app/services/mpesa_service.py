@@ -84,6 +84,15 @@ class DarajaCredentials:
     environment: str = "sandbox"
     initiator_name: str | None = None
     security_credential: str | None = None
+    shortcode_type: str = "paybill"
+    # Tills only: Daraja authenticates the till's store, then pays into the till.
+    store_number: str | None = None
+
+    @property
+    def business_short_code(self) -> str:
+        if self.shortcode_type == "till" and self.store_number:
+            return self.store_number
+        return self.shortcode
 
     @property
     def base_url(self) -> str:
@@ -115,6 +124,9 @@ async def credentials_for(db: "AsyncSession", organization: "Organization") -> D
     ):
         return None
 
+    if organization.mpesa_shortcode_type == "till" and not (organization.mpesa_store_number or "").strip():
+        return None
+
     consumer_key = await crypto.decrypt_for_org(
         db, organization.id, organization.daraja_consumer_key_encrypted
     )
@@ -141,6 +153,8 @@ async def credentials_for(db: "AsyncSession", organization: "Organization") -> D
         consumer_key=consumer_key,
         consumer_secret=consumer_secret,
         shortcode=organization.mpesa_shortcode,
+        shortcode_type=organization.mpesa_shortcode_type,
+        store_number=organization.mpesa_store_number,
         passkey=passkey,
         environment=organization.daraja_environment,
         initiator_name=initiator,
@@ -205,7 +219,7 @@ async def _access_token(creds: DarajaCredentials) -> str:
 
 
 def _password(creds: DarajaCredentials, timestamp: str) -> str:
-    raw = f"{creds.shortcode}{creds.passkey}{timestamp}"
+    raw = f"{creds.business_short_code}{creds.passkey}{timestamp}"
     return base64.b64encode(raw.encode()).decode()
 
 
@@ -239,10 +253,12 @@ async def initiate_stk_push(
 
     timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
     payload: dict[str, Any] = {
-        "BusinessShortCode": creds.shortcode,
+        "BusinessShortCode": creds.business_short_code,
         "Password": _password(creds, timestamp),
         "Timestamp": timestamp,
-        "TransactionType": "CustomerPayBillOnline",
+        "TransactionType": (
+            "CustomerBuyGoodsOnline" if creds.shortcode_type == "till" else "CustomerPayBillOnline"
+        ),
         # Daraja rejects fractional amounts on paybill.
         "Amount": int(Decimal(amount).quantize(Decimal("1"))),
         "PartyA": _daraja_phone(phone_number),
@@ -320,7 +336,7 @@ async def query_status(creds: DarajaCredentials | None, checkout_request_id: str
         response = await client.post(
             f"{creds.base_url}/mpesa/stkpushquery/v1/query",
             json={
-                "BusinessShortCode": creds.shortcode,
+                "BusinessShortCode": creds.business_short_code,
                 "Password": _password(creds, timestamp),
                 "Timestamp": timestamp,
                 "CheckoutRequestID": checkout_request_id,
