@@ -26,7 +26,14 @@ type CompleteValues = z.infer<typeof completeSchema>
  * supply, then completes registration with the same credential — the button
  * itself doesn't care which page it's on.
  */
-export function GoogleSignIn({ onSuccess }: { onSuccess: (tokens: TokenResponse) => void }) {
+export function GoogleSignIn({
+  onSuccess,
+  onPasskeyRequired,
+}: {
+  onSuccess: (tokens: TokenResponse) => void
+  /** Platform staff: Google has vouched for them, but a passkey must finish it. */
+  onPasskeyRequired: (challenge: { token: string; webauthnOptions: string }) => void
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const credentialRef = useRef<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -47,6 +54,10 @@ export function GoogleSignIn({ onSuccess }: { onSuccess: (tokens: TokenResponse)
       setServerError(null)
       if (data.status === 'signed_in' && data.tokens) {
         onSuccess(data.tokens)
+        return
+      }
+      if (data.status === 'passkey_required' && data.challenge_token && data.webauthn_options) {
+        onPasskeyRequired({ token: data.challenge_token, webauthnOptions: data.webauthn_options })
         return
       }
       setPending({ email: data.email ?? '', fullName: data.full_name ?? '' })

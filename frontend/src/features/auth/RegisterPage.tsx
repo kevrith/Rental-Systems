@@ -97,7 +97,8 @@ export function RegisterPage() {
     >
       {GOOGLE_CLIENT_ID && (
         <>
-          <GoogleSignIn onSuccess={finishGoogleAuth} />
+          {/* An existing staff account: the passkey step lives on the sign-in page. */}
+          <GoogleSignIn onSuccess={finishGoogleAuth} onPasskeyRequired={() => navigate('/login')} />
           <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
             <span className="h-px flex-1 bg-slate-200" />
             or sign up with email

@@ -43,7 +43,7 @@ import {
 import { cn } from '@/lib/cn'
 import { dateTime, errorMessage, humanize, relative } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
-import { createPasskey, isWebauthnSupported } from '@/lib/webauthn'
+import { createPasskey, isWebauthnSupported, passkeyAddressError } from '@/lib/webauthn'
 import { useAuthStore } from '@/store/auth-store'
 
 const SECURITY_POLICY_ROLES: { value: string; label: string }[] = [
@@ -622,7 +622,7 @@ export function SessionsSettings() {
 }
 
 /** Passkey / biometric login management (Sprint 25, US-108). */
-function PasskeysCard() {
+export function PasskeysCard({ onRegistered }: { onRegistered?: () => void } = {}) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -632,8 +632,11 @@ function PasskeysCard() {
   const remove = useMutation({
     mutationFn: (id: string) => authApi.webauthnDeleteCredential(id),
     onSuccess: async () => {
+      setError(null)
       await queryClient.invalidateQueries({ queryKey: queryKeys.passkeys })
     },
+    // Staff are refused when it is their only one; say why.
+    onError: (removeError) => setError(errorMessage(removeError, 'Could not remove this passkey.')),
   })
 
   const addPasskey = async () => {
@@ -650,8 +653,12 @@ function PasskeysCard() {
             : 'This device'
       await authApi.webauthnRegisterVerify({ credential, device_name: deviceName })
       await queryClient.invalidateQueries({ queryKey: queryKeys.passkeys })
+      onRegistered?.()
     } catch (registerError) {
-      setError(errorMessage(registerError, 'Could not register this passkey.'))
+      setError(
+        passkeyAddressError(registerError) ??
+          errorMessage(registerError, 'Could not register this passkey.'),
+      )
     } finally {
       setAdding(false)
     }

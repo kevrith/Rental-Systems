@@ -14,6 +14,8 @@ export interface AuthUser {
   is_email_verified: boolean
   is_phone_verified: boolean
   is_platform_staff?: boolean
+  /** Platform staff only: where they stand with the admin area. */
+  admin_access?: 'ready' | 'setup_passkey' | 'sign_in_again' | null
   profile_photo_url?: string | null
   always_require_2fa?: boolean
   inactivity_timeout_minutes?: number

@@ -48,6 +48,7 @@ const CONVERTED = [
   '../features/internal/AdminPage.tsx',
   '../features/internal/AdminAccountPage.tsx',
   '../components/ViewAsBanner.tsx',
+  '../features/internal/PasskeySetupPage.tsx',
 ]
 
 describe('readable text', () => {

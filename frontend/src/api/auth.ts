@@ -40,14 +40,18 @@ export interface LoginChallengeResponse {
   tokens: TokenResponse | null
   webauthn_options: string | null
   /** 'manual': nothing was texted; a landlord or caretaker hands the code over. */
-  delivery?: 'manual' | 'sms'
+  /** 'passkey': no code will do; platform staff finish with a passkey. */
+  delivery?: 'manual' | 'sms' | 'passkey'
 }
 
 export interface GoogleAuthResponse {
-  status: 'signed_in' | 'needs_registration'
+  status: 'signed_in' | 'needs_registration' | 'passkey_required'
   tokens: TokenResponse | null
   email: string | null
   full_name: string | null
+  /** Set with 'passkey_required'. */
+  challenge_token?: string | null
+  webauthn_options?: string | null
 }
 
 export interface GoogleRegisterPayload {

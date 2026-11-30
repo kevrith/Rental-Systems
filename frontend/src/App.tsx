@@ -79,6 +79,9 @@ const CompliancePage = lazy(() =>
 const AdminAccountPage = lazy(() =>
   import('@/features/internal/AdminAccountPage').then((m) => ({ default: m.AdminAccountPage })),
 )
+const PasskeySetupPage = lazy(() =>
+  import('@/features/internal/PasskeySetupPage').then((m) => ({ default: m.PasskeySetupPage })),
+)
 const AdminPage = lazy(() =>
   import('@/features/internal/AdminPage').then((m) => ({ default: m.AdminPage })),
 )
@@ -434,6 +437,7 @@ function App() {
 
         {/* RentFlow's own team: their own layout, none of the landlord's */}
         <Route element={<ProtectedRoute requirePlatformStaff />}>
+          <Route path="/internal/passkey-setup" element={<PasskeySetupPage />} />
           <Route element={<AdminShell />}>
             <Route
               path="/internal"

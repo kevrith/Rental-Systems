@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
@@ -8,6 +8,9 @@ import { PageLoader } from '@/components/ui'
 import { API_BASE_URL, isTokenExpired } from '@/lib/api-client'
 import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
+
+/** Where a staff account without a passkey is held. */
+const PASSKEY_SETUP_PATH = '/internal/passkey-setup'
 
 /**
  * Gate for every authenticated route.
@@ -69,6 +72,19 @@ export function ProtectedRoute({
     if (profile.data) setUser(profile.data)
   }, [profile.data, setUser])
 
+  // A staff session that never used the passkey can only be replaced. Only the
+  // server's answer decides this; a remembered one may be out of date.
+  const queryClient = useQueryClient()
+  const mustSignInAgain = requirePlatformStaff && profile.data?.admin_access === 'sign_in_again'
+
+  // Declared after the query on purpose: clearing the profile any earlier in the
+  // same commit lets the query's own effect fetch it straight back.
+  useEffect(() => {
+    if (!mustSignInAgain) return
+    queryClient.removeQueries({ queryKey: queryKeys.me })
+    logout()
+  }, [mustSignInAgain, queryClient, logout])
+
   if (!ready) return <PageLoader />
 
   if (!accessToken) {
@@ -103,6 +119,16 @@ export function ProtectedRoute({
 
   if (requirePlatformStaff && current && !current.is_platform_staff) {
     return <Navigate to="/dashboard" replace />
+  }
+
+  if (mustSignInAgain) return <PageLoader />
+
+  if (
+    requirePlatformStaff &&
+    current?.admin_access === 'setup_passkey' &&
+    location.pathname !== PASSKEY_SETUP_PATH
+  ) {
+    return <Navigate to={PASSKEY_SETUP_PATH} replace />
   }
 
   return <Outlet />

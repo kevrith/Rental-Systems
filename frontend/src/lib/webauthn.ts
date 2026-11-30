@@ -9,6 +9,20 @@
  * manual fallback covers browsers without it.
  */
 
+export const PASSKEY_UNSUPPORTED =
+  'This browser cannot use passkeys. Open RentFlow on its main address in an up-to-date browser.'
+
+const PASSKEY_WRONG_ADDRESS =
+  'Passkeys do not work on this web address. Open RentFlow on its main address and try again.'
+
+/**
+ * A message for the one failure whose own text helps nobody: a passkey belongs
+ * to one domain, and on any other the browser refuses with `SecurityError`.
+ */
+export function passkeyAddressError(error: unknown): string | null {
+  return (error as { name?: string })?.name === 'SecurityError' ? PASSKEY_WRONG_ADDRESS : null
+}
+
 export function isWebauthnSupported(): boolean {
   return typeof window !== 'undefined' && 'PublicKeyCredential' in window
 }

@@ -197,3 +197,50 @@ describe('platform staff stay in the admin area', () => {
     expect(screen.queryByText('Guarded page')).not.toBeInTheDocument()
   })
 })
+
+describe('staff and their passkey', () => {
+  const platformStaff = { ...staff, role: 'system_admin', is_platform_staff: true }
+
+  function renderAdmin(access: 'ready' | 'setup_passkey' | 'sign_in_again') {
+    const profile = { ...platformStaff, admin_access: access }
+    useAuthStore.getState().setSession({ accessToken: liveToken, refreshToken: 'r', user: profile })
+    profileReturns(profile)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/internal/users']}>
+          <Routes>
+            <Route element={<ProtectedRoute requirePlatformStaff />}>
+              <Route path="/internal/users" element={<div>Users screen</div>} />
+              <Route path="/internal/passkey-setup" element={<div>Passkey setup</div>} />
+            </Route>
+            <Route path="/login" element={<div>Sign in</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    return client
+  }
+
+  it('opens the screen once the passkey has been used', async () => {
+    renderAdmin('ready')
+
+    expect(await screen.findByText('Users screen')).toBeInTheDocument()
+  })
+
+  it('allows nothing but setup before a passkey exists', async () => {
+    renderAdmin('setup_passkey')
+
+    expect(await screen.findByText('Passkey setup')).toBeInTheDocument()
+    expect(screen.queryByText('Users screen')).not.toBeInTheDocument()
+  })
+
+  it('signs out a session that never used the passkey, and forgets its profile', async () => {
+    const client = renderAdmin('sign_in_again')
+
+    expect(await screen.findByText('Sign in')).toBeInTheDocument()
+    expect(useAuthStore.getState().accessToken).toBeNull()
+    // A remembered "sign in again" would throw the next sign-in straight out.
+    expect(client.getQueryData(['me'])).toBeUndefined()
+  })
+})

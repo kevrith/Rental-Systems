@@ -10,7 +10,12 @@ import { authApi, type TokenResponse } from '@/api/auth'
 import { Alert, Button, Field, Input } from '@/components/ui'
 import { errorMessage } from '@/lib/format'
 import { GOOGLE_CLIENT_ID } from '@/lib/google-identity'
-import { getPasskeyAssertion, isWebauthnSupported } from '@/lib/webauthn'
+import {
+  PASSKEY_UNSUPPORTED,
+  getPasskeyAssertion,
+  isWebauthnSupported,
+  passkeyAddressError,
+} from '@/lib/webauthn'
 import { useAuthStore } from '@/store/auth-store'
 
 import { AuthLayout } from './AuthLayout'
@@ -39,6 +44,8 @@ export function LoginPage() {
     webauthnOptions: string | null
     /** 'manual': nothing was texted, the code comes from a landlord or caretaker. */
     manual: boolean
+    /** Platform staff: only the passkey finishes the sign-in. */
+    passkeyOnly: boolean
   } | null>(null)
   const [rememberDevice, setRememberDevice] = useState(false)
   const [passkeyPending, setPasskeyPending] = useState(false)
@@ -79,6 +86,7 @@ export function LoginPage() {
           message: data.message,
           webauthnOptions: data.webauthn_options,
           manual: data.delivery === 'manual',
+          passkeyOnly: data.delivery === 'passkey',
         })
       }
     },
@@ -144,10 +152,51 @@ export function LoginPage() {
       })
       await finishLogin(tokens)
     } catch (error) {
-      setServerError(errorMessage(error, 'Passkey sign-in failed. Use your sign-in code instead.'))
+      const fallback = challenge.passkeyOnly
+        ? 'Passkey sign-in failed. Try again.'
+        : 'Passkey sign-in failed. Use your sign-in code instead.'
+      setServerError(passkeyAddressError(error) ?? errorMessage(error, fallback))
     } finally {
       setPasskeyPending(false)
     }
+  }
+
+  if (challenge?.passkeyOnly) {
+    return (
+      <AuthLayout title="Use your passkey" subtitle={challenge.message}>
+        <div className="space-y-4">
+          {serverError && (
+            <Alert tone="danger" icon={<AlertCircle className="h-4 w-4" />}>
+              {serverError}
+            </Alert>
+          )}
+
+          {isWebauthnSupported() ? (
+            <Button
+              className="w-full justify-center"
+              icon={<Fingerprint className="h-4 w-4" />}
+              loading={passkeyPending}
+              onClick={() => void signInWithPasskey()}
+            >
+              Use your passkey
+            </Button>
+          ) : (
+            <Alert tone="danger">{PASSKEY_UNSUPPORTED}</Alert>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setServerError(null)
+              setChallenge(null)
+            }}
+            className="w-full text-center text-sm text-slate-500 hover:underline"
+          >
+            Use a different account
+          </button>
+        </div>
+      </AuthLayout>
+    )
   }
 
   if (challenge) {
@@ -333,7 +382,19 @@ export function LoginPage() {
             or
             <span className="h-px flex-1 bg-slate-200" />
           </div>
-          <GoogleSignIn onSuccess={finishLogin} />
+          <GoogleSignIn
+            onSuccess={finishLogin}
+            onPasskeyRequired={({ token, webauthnOptions }) => {
+              setServerError(null)
+              setChallenge({
+                token,
+                webauthnOptions,
+                message: 'Use your passkey to finish signing in.',
+                manual: false,
+                passkeyOnly: true,
+              })
+            }}
+          />
         </>
       )}
 
