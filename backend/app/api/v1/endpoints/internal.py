@@ -16,7 +16,12 @@ from app.api.deps import require_platform_staff
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.billing import Payment
-from app.models.customer_success import CustomerSuccessAlert, OrganizationHealthScore
+from app.models.customer_success import (
+    ChangelogEntry,
+    CustomerSuccessAlert,
+    HelpArticle,
+    OrganizationHealthScore,
+)
 from app.models.demo import DemoDataset
 from app.models.notification import NotificationChannel, NotificationType
 from app.models.organization import Organization
@@ -180,6 +185,7 @@ async def list_all_users(
 @router.patch("/users/{user_id}/toggle-active")
 async def toggle_user_active(
     user_id: uuid.UUID,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -187,9 +193,24 @@ async def toggle_user_active(
     user = await db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.id == staff.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="You cannot disable your own account"
+        )
     user.is_active = not user.is_active
     if not user.is_active:
         await session_service.revoke_all(db, user.id)
+    verb = "enabled" if user.is_active else "disabled"
+    audit_service.record(
+        db,
+        organization_id=user.organization_id,
+        action=f"user.{verb}",
+        entity_type="user",
+        entity_id=user.id,
+        actor=staff,
+        summary=f"RentFlow staff {verb} {user.full_name}'s account",
+        request=request,
+    )
     await db.commit()
     return {"id": str(user.id), "is_active": user.is_active}
 
@@ -240,12 +261,25 @@ async def organization_health_history(
 
 @router.post("/alerts/{alert_id}/acknowledge", status_code=204)
 async def acknowledge_alert(
-    alert_id: uuid.UUID, staff: User = Depends(require_platform_staff), db: AsyncSession = Depends(get_db)
+    alert_id: uuid.UUID,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
 ) -> None:
     alert = await db.get(CustomerSuccessAlert, alert_id)
     if alert is not None and alert.acknowledged_at is None:
         alert.acknowledged_at = datetime.now(UTC)
         alert.acknowledged_by_id = staff.id
+        audit_service.record(
+            db,
+            organization_id=alert.organization_id,
+            action="alert.acknowledged",
+            entity_type="customer_success_alert",
+            entity_id=alert.id,
+            actor=staff,
+            summary=f"RentFlow staff acknowledged a health alert (score {alert.score})",
+            request=request,
+        )
         await db.commit()
 
 
@@ -253,15 +287,37 @@ async def acknowledge_alert(
 async def update_organization_plan(
     organization_id: uuid.UUID,
     payload: OrganizationPlanUpdate,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     organization = await db.get(Organization, organization_id)
     if organization is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    before = {
+        "subscription_plan": organization.subscription_plan.value,
+        "storage_limit_bytes": organization.storage_limit_bytes,
+    }
     organization.subscription_plan = payload.plan
     if "storage_limit_bytes" in payload.model_fields_set:
         organization.storage_limit_bytes = payload.storage_limit_bytes
+    audit_service.record(
+        db,
+        organization_id=organization.id,
+        action="organization.plan_changed",
+        entity_type="organization",
+        entity_id=organization.id,
+        actor=staff,
+        summary=f"RentFlow staff set the plan to {payload.plan.value}",
+        changes=audit_service.diff(
+            before,
+            {
+                "subscription_plan": payload.plan.value,
+                "storage_limit_bytes": organization.storage_limit_bytes,
+            },
+        ),
+        request=request,
+    )
     await db.flush()
     await referral_service.handle_plan_upgraded(db, organization)
     await db.commit()
@@ -356,6 +412,7 @@ async def org_units(
 async def create_org_unit(
     organization_id: uuid.UUID,
     payload: InternalUnitCreate,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -376,6 +433,17 @@ async def create_org_unit(
         deposit_amount=payload.deposit_amount,
     )
     db.add(unit)
+    await db.flush()
+    audit_service.record(
+        db,
+        organization_id=organization_id,
+        action="unit.created",
+        entity_type="unit",
+        entity_id=unit.id,
+        actor=staff,
+        summary=f"RentFlow staff added unit {unit.unit_number} to {prop.name}",
+        request=request,
+    )
     await db.commit()
     await db.refresh(unit)
     return _unit_dict(unit, prop.name)
@@ -386,14 +454,31 @@ async def update_org_unit(
     organization_id: uuid.UUID,
     unit_id: uuid.UUID,
     payload: InternalUnitUpdate,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     unit = await db.get(Unit, unit_id)
     if not unit or unit.organization_id != organization_id:
         raise HTTPException(status_code=404, detail="Unit not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    before = {field: getattr(unit, field) for field in updates}
+    for field, value in updates.items():
         setattr(unit, field, value)
+    # Read the values back so "30000" and 30000.00 are not logged as a change.
+    await db.flush()
+    await db.refresh(unit)
+    audit_service.record(
+        db,
+        organization_id=organization_id,
+        action="unit.updated",
+        entity_type="unit",
+        entity_id=unit.id,
+        actor=staff,
+        summary=f"RentFlow staff edited unit {unit.unit_number}",
+        changes=audit_service.diff(before, {field: getattr(unit, field) for field in updates}),
+        request=request,
+    )
     await db.commit()
     await db.refresh(unit)
     prop = await db.get(Property, unit.property_id)
@@ -404,6 +489,7 @@ async def update_org_unit(
 async def delete_org_unit(
     organization_id: uuid.UUID,
     unit_id: uuid.UUID,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -411,6 +497,16 @@ async def delete_org_unit(
     if not unit or unit.organization_id != organization_id:
         raise HTTPException(status_code=404, detail="Unit not found")
     unit.is_archived = True
+    audit_service.record(
+        db,
+        organization_id=organization_id,
+        action="unit.archived",
+        entity_type="unit",
+        entity_id=unit.id,
+        actor=staff,
+        summary=f"RentFlow staff archived unit {unit.unit_number}",
+        request=request,
+    )
     await db.commit()
 
 
@@ -444,6 +540,7 @@ async def org_tenants(
 async def create_org_tenant(
     organization_id: uuid.UUID,
     payload: InternalTenantCreate,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -458,6 +555,17 @@ async def create_org_tenant(
         email=payload.email,
     )
     db.add(tenant)
+    await db.flush()
+    audit_service.record(
+        db,
+        organization_id=organization_id,
+        action="tenant.created",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        actor=staff,
+        summary=f"RentFlow staff added tenant {tenant.full_name}",
+        request=request,
+    )
     await db.commit()
     await db.refresh(tenant)
     return {
@@ -474,14 +582,28 @@ async def update_org_tenant(
     organization_id: uuid.UUID,
     tenant_id: uuid.UUID,
     payload: InternalTenantUpdate,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     tenant = await db.get(Tenant, tenant_id)
     if not tenant or tenant.organization_id != organization_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    before = {field: getattr(tenant, field) for field in updates}
+    for field, value in updates.items():
         setattr(tenant, field, value)
+    audit_service.record(
+        db,
+        organization_id=organization_id,
+        action="tenant.updated",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        actor=staff,
+        summary=f"RentFlow staff edited tenant {tenant.full_name}",
+        changes=audit_service.diff(before, updates),
+        request=request,
+    )
     await db.commit()
     await db.refresh(tenant)
     return {
@@ -497,6 +619,7 @@ async def update_org_tenant(
 async def delete_org_tenant(
     organization_id: uuid.UUID,
     tenant_id: uuid.UUID,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -504,6 +627,16 @@ async def delete_org_tenant(
     if not tenant or tenant.organization_id != organization_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     tenant.is_archived = True
+    audit_service.record(
+        db,
+        organization_id=organization_id,
+        action="tenant.archived",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        actor=staff,
+        summary=f"RentFlow staff archived tenant {tenant.full_name}",
+        request=request,
+    )
     await db.commit()
 
 
@@ -626,6 +759,7 @@ class BroadcastPayload(BaseModel):
 @router.post("/broadcast")
 async def broadcast_to_all(
     payload: BroadcastPayload,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -664,6 +798,20 @@ async def broadcast_to_all(
                 organization_id=org.id,
             )
             sent += 1
+    audit_service.record(
+        db,
+        organization_id=staff.organization_id,
+        action="broadcast.sent",
+        entity_type="broadcast",
+        actor=staff,
+        summary=f"Broadcast '{payload.title}' sent to {sent} contact(s)",
+        changes={
+            "body": payload.body,
+            "channels": [channel.value for channel in channels],
+            "plan_filter": payload.plan_filter,
+        },
+        request=request,
+    )
     await db.commit()
     return {"sent": sent}
 
@@ -683,6 +831,7 @@ class InternalOrgCreate(BaseModel):
 @router.post("/organizations", status_code=201)
 async def create_organization(
     payload: InternalOrgCreate,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -722,6 +871,18 @@ async def create_organization(
         is_email_verified=True,
     )
     db.add(owner)
+    # The temporary password is returned to the caller and recorded nowhere.
+    audit_service.record(
+        db,
+        organization_id=org.id,
+        action="organization.created",
+        entity_type="organization",
+        entity_id=org.id,
+        actor=staff,
+        summary=f"RentFlow staff created this account for {owner.full_name}",
+        changes={"plan": org.subscription_plan.value, "operating_mode": org.operating_mode.value},
+        request=request,
+    )
     await db.commit()
     await db.refresh(org)
     return {
@@ -739,6 +900,7 @@ async def create_organization(
 @router.post("/users/{user_id}/reset-password")
 async def reset_user_password(
     user_id: uuid.UUID,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -753,6 +915,17 @@ async def reset_user_password(
         raise HTTPException(status_code=404, detail="User not found")
 
     raw = await issue_link_token(db, user, TokenPurpose.PASSWORD_RESET, settings.PASSWORD_RESET_TTL_HOURS)
+    # Who and when, never the link itself.
+    audit_service.record(
+        db,
+        organization_id=user.organization_id,
+        action="user.password_reset_link_issued",
+        entity_type="user",
+        entity_id=user.id,
+        actor=staff,
+        summary=f"RentFlow staff made a password reset link for {user.full_name}",
+        request=request,
+    )
     await db.commit()
     expires = datetime.now(UTC) + timedelta(hours=settings.PASSWORD_RESET_TTL_HOURS)
     reset_url = f"{settings.FRONTEND_URL}/reset-password?token={raw}"
@@ -762,6 +935,7 @@ async def reset_user_password(
 @router.post("/users/{user_id}/revoke-sessions")
 async def revoke_user_sessions(
     user_id: uuid.UUID,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -769,7 +943,18 @@ async def revoke_user_sessions(
     user = await db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    await session_service.revoke_all(db, user.id)
+    revoked = await session_service.revoke_all(db, user.id)
+    audit_service.record(
+        db,
+        organization_id=user.organization_id,
+        action="user.sessions_revoked",
+        entity_type="user",
+        entity_id=user.id,
+        actor=staff,
+        summary=f"RentFlow staff signed {user.full_name} out everywhere",
+        changes={"sessions_revoked": revoked},
+        request=request,
+    )
     await db.commit()
     return {"message": "All sessions revoked"}
 
@@ -839,6 +1024,43 @@ async def impersonate_user(
 
 # ------------------------------------------------------------- help articles
 
+_ARTICLE_FIELDS = ("slug", "title", "body", "category", "is_published", "sort_order", "video_url")
+_CHANGELOG_FIELDS = ("title", "body", "is_published")
+
+
+def _audit_content(
+    db: AsyncSession,
+    staff: User,
+    request: Request,
+    *,
+    action: str,
+    entity_type: str,
+    entity_id: uuid.UUID | None = None,
+    summary: str,
+    changes: dict | None = None,
+) -> None:
+    """Content every customer sees is platform state, so it goes in the platform's log."""
+    audit_service.record(
+        db,
+        organization_id=staff.organization_id,
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        actor=staff,
+        summary=summary,
+        changes=changes,
+        request=request,
+    )
+
+
+def _edits(row: object, payload: BaseModel, fields: tuple[str, ...]) -> dict:
+    values = payload.model_dump()
+    # An omitted sort order means "leave it where it is".
+    after = {
+        field: values[field] for field in fields if not (field == "sort_order" and values[field] is None)
+    }
+    return audit_service.diff({field: getattr(row, field) for field in after}, after)
+
 
 @router.get("/help-articles", response_model=list[HelpArticleRead])
 async def list_all_help_articles(
@@ -851,9 +1073,18 @@ async def list_all_help_articles(
 @router.post("/help-articles", response_model=HelpArticleRead, status_code=201)
 async def create_help_article(
     payload: HelpArticleWrite,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> HelpArticleRead:
+    _audit_content(
+        db,
+        staff,
+        request,
+        action="help_article.created",
+        entity_type="help_article",
+        summary=f"Created help article '{payload.title}'",
+    )
     row = await help_service.create(db, staff, payload)
     return HelpArticleRead.model_validate(row)
 
@@ -862,9 +1093,22 @@ async def create_help_article(
 async def update_help_article(
     article_id: uuid.UUID,
     payload: HelpArticleWrite,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> HelpArticleRead:
+    existing = await db.get(HelpArticle, article_id)
+    if existing is not None:
+        _audit_content(
+            db,
+            staff,
+            request,
+            action="help_article.updated",
+            entity_type="help_article",
+            entity_id=article_id,
+            summary=f"Edited help article '{payload.title}'",
+            changes=_edits(existing, payload, _ARTICLE_FIELDS),
+        )
     row = await help_service.update(db, staff, article_id, payload)
     return HelpArticleRead.model_validate(row)
 
@@ -872,14 +1116,22 @@ async def update_help_article(
 @router.delete("/help-articles/{article_id}", status_code=204)
 async def delete_help_article(
     article_id: uuid.UUID,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    from app.models.customer_success import HelpArticle
-
     row = await db.get(HelpArticle, article_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Article not found")
+    _audit_content(
+        db,
+        staff,
+        request,
+        action="help_article.deleted",
+        entity_type="help_article",
+        entity_id=row.id,
+        summary=f"Deleted help article '{row.title}'",
+    )
     await db.delete(row)
     await db.commit()
 
@@ -898,9 +1150,18 @@ async def list_all_changelog_entries(
 @router.post("/changelog-entries", response_model=ChangelogEntryRead, status_code=201)
 async def create_changelog_entry(
     payload: ChangelogEntryWrite,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> ChangelogEntryRead:
+    _audit_content(
+        db,
+        staff,
+        request,
+        action="changelog_entry.created",
+        entity_type="changelog_entry",
+        summary=f"Created changelog entry '{payload.title}'",
+    )
     row = await changelog_service.create(db, staff, payload)
     return ChangelogEntryRead.model_validate(row)
 
@@ -909,9 +1170,22 @@ async def create_changelog_entry(
 async def update_changelog_entry(
     entry_id: uuid.UUID,
     payload: ChangelogEntryWrite,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> ChangelogEntryRead:
+    existing = await db.get(ChangelogEntry, entry_id)
+    if existing is not None:
+        _audit_content(
+            db,
+            staff,
+            request,
+            action="changelog_entry.updated",
+            entity_type="changelog_entry",
+            entity_id=entry_id,
+            summary=f"Edited changelog entry '{payload.title}'",
+            changes=_edits(existing, payload, _CHANGELOG_FIELDS),
+        )
     row = await changelog_service.update(db, entry_id, payload)
     return ChangelogEntryRead.model_validate(row)
 
@@ -919,14 +1193,22 @@ async def update_changelog_entry(
 @router.delete("/changelog-entries/{entry_id}", status_code=204)
 async def delete_changelog_entry(
     entry_id: uuid.UUID,
+    request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    from app.models.customer_success import ChangelogEntry
-
     row = await db.get(ChangelogEntry, entry_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Entry not found")
+    _audit_content(
+        db,
+        staff,
+        request,
+        action="changelog_entry.deleted",
+        entity_type="changelog_entry",
+        entity_id=row.id,
+        summary=f"Deleted changelog entry '{row.title}'",
+    )
     await db.delete(row)
     await db.commit()
 

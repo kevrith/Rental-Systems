@@ -98,14 +98,18 @@ def _audit(
     breach touching three customers leaves a trail in all three. That is the
     right answer rather than a workaround: each of those landlords is the
     controller for their own tenants' data, and their own compliance team can
-    reasonably expect to see the incident in their own audit log. A breach with
-    no customer attached — platform infrastructure, say — writes none, because
-    there is no tenant whose log it belongs in.
+    reasonably expect to see the incident in their own audit log.
+
+    What a staff member does is also written to the platform's own log, so an
+    incident with no customer attached still leaves a trail.
     """
-    for raw_id in breach.affected_organization_ids:
+    organization_ids = {uuid.UUID(str(raw_id)) for raw_id in breach.affected_organization_ids}
+    if actor is not None:
+        organization_ids.add(actor.organization_id)
+    for organization_id in organization_ids:
         audit_service.record(
             db,
-            organization_id=uuid.UUID(str(raw_id)),
+            organization_id=organization_id,
             action=action,
             entity_type="security_breach",
             entity_id=breach.id,

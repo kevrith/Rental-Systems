@@ -15,6 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.audit import AuditLog
 from app.models.user import User
 
+# The width of `AuditLog.summary`.
+SUMMARY_MAX_LENGTH = 512
+
 
 def _client_ip(request: Request | None) -> str | None:
     if request is None:
@@ -59,7 +62,8 @@ def record(
         action=action,
         entity_type=entity_type,
         entity_id=entity_id,
-        summary=summary,
+        # The column's width. A long reason must not fail the action it describes.
+        summary=summary[:SUMMARY_MAX_LENGTH] if summary else summary,
         changes=changes,
         ip_address=_client_ip(request),
         user_agent=request.headers.get("user-agent") if request else None,
