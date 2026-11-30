@@ -7,6 +7,7 @@ added to `ADMIN_AUDIT_ACTIONS` before the suite passes again.
 import json
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -16,6 +17,7 @@ from app.api.v1.endpoints import internal
 from app.models.audit import AuditLog
 from app.models.customer_success import CustomerSuccessAlert
 from app.models.user import User
+from app.tasks.celery_app import celery_app
 from tests.conftest import Actor, unique_phone, unique_suffix
 from tests.test_customer_success import make_platform_staff
 from tests.test_portfolio import make_property, make_unit
@@ -37,6 +39,7 @@ ADMIN_AUDIT_ACTIONS: dict[tuple[str, str], str] = {
     ("PATCH", "/organizations/{organization_id}/tenants/{tenant_id}"): "tenant.updated",
     ("DELETE", "/organizations/{organization_id}/tenants/{tenant_id}"): "tenant.archived",
     ("POST", "/broadcast"): "broadcast.sent",
+    ("POST", "/tasks/{task_name}/run"): "task.run_requested",
     ("POST", "/help-articles"): "help_article.created",
     ("PATCH", "/help-articles/{article_id}"): "help_article.updated",
     ("DELETE", "/help-articles/{article_id}"): "help_article.deleted",
@@ -365,3 +368,48 @@ async def test_breach_actions_reach_the_platform_log(
         await _row(db, action, staff, platform)
         if affects_customer:
             await _row(db, action, staff, customer)
+
+
+# ------------------------------------------------------------ scheduled tasks
+
+TASK = "rentflow.apply_late_fees"
+
+
+@pytest.fixture
+def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
+    """Capture what would have been put on the queue."""
+    sent: list[tuple[str, dict]] = []
+
+    def send_task(name: str, **options):
+        sent.append((name, options))
+        return SimpleNamespace(id="queued-task-id")
+
+    monkeypatch.setattr(celery_app, "send_task", send_task)
+    return sent
+
+
+async def test_staff_can_re_run_a_task_and_it_is_logged(owner: Actor, db, queued) -> None:
+    staff = await _staff(db, owner)
+
+    response = await staff.post(f"/api/v1/internal/tasks/{TASK}/run")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"task_name": TASK, "queued": True, "task_id": "queued-task-id"}
+    assert queued == [(TASK, {"kwargs": {"_manual": True}})]
+    row = await _row(db, "task.run_requested", staff, staff.user["organization_id"])
+    assert TASK in row.summary
+
+
+async def test_an_unknown_task_is_not_queued(owner: Actor, db, queued) -> None:
+    staff = await _staff(db, owner)
+
+    response = await staff.post("/api/v1/internal/tasks/rentflow.no_such_task/run")
+
+    assert response.status_code == 404
+    assert queued == []
+
+
+async def test_only_staff_can_re_run_a_task(owner: Actor, queued) -> None:
+    assert (await owner.post(f"/api/v1/internal/tasks/{TASK}/run")).status_code == 403
+    assert (await owner.post(f"/api/v1/tasks/{TASK}/run")).status_code in {404, 405}
+    assert queued == []

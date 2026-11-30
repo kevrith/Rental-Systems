@@ -819,9 +819,6 @@ export const filesApi = {
 export const tasksApi = {
   overview: () => get<TaskOverview>('/tasks'),
   history: (taskName: string) => get<TaskRun[]>(`/tasks/${taskName}/history`),
-  /** System administrators only — these tasks act across every organisation. */
-  run: (taskName: string) =>
-    post<{ task_name: string; queued: boolean; task_id: string }>(`/tasks/${taskName}/run`),
 }
 
 // ------------------------------------------------------- caretaker performance
@@ -1176,6 +1173,9 @@ export const internalApi = {
     post<{ access_token: string; expires_in: number; target_user: { id: string; full_name: string; email: string; role: string; organization_id: string } }>(`/internal/users/${id}/impersonate`),
   auditLog: (params?: { search?: string; action?: string; organization_id?: string; date_from?: string; date_to?: string; limit?: number; offset?: number }) =>
     get<{ total: number; rows: AuditLogEntry[] }>('/internal/audit-log', params),
+  /** Platform staff only: these tasks act across every organisation. */
+  runTask: (taskName: string) =>
+    post<{ task_name: string; queued: boolean; task_id: string }>(`/internal/tasks/${taskName}/run`),
   broadcast: (body: { title: string; body: string; channels: string[]; plan_filter?: string | null }) =>
     post<{ sent: number }>('/internal/broadcast', body),
   organizations: () => get<OrganizationHealthSummary[]>('/internal/organizations'),

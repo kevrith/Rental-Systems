@@ -2580,14 +2580,6 @@ async def test_task_overview_lists_every_scheduled_task(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_only_a_system_admin_can_re_run_a_task(client: AsyncClient):
-    headers = await _make_owner_org(client)
-    resp = await client.post("/api/v1/tasks/rentflow.apply_late_fees/run", headers=headers)
-    assert resp.status_code == 403
-    assert "system administrator" in resp.json()["detail"]
-
-
-@pytest.mark.asyncio
 async def test_task_history_is_readable_per_task(client: AsyncClient, db: AsyncSession):
     from app.services import task_monitor_service
 

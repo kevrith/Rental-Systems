@@ -1519,3 +1519,40 @@ async def notify_breach_customers(
     """Tell each affected landlord, so they can discharge their own duty to tenants."""
     told = await breach_service.notify_affected_customers(db, breach_id, staff=staff, message=payload.message)
     return {"contacts_notified": told}
+
+
+# ------------------------------------------------------------ scheduled tasks
+
+
+@router.post("/tasks/{task_name}/run")
+async def run_task_now(
+    task_name: str,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Re-run a scheduled task by hand.
+
+    Platform staff only: these tasks act across every organisation.
+    """
+    from app.tasks.celery_app import celery_app
+
+    known = {entry["task"] for entry in (celery_app.conf.beat_schedule or {}).values()}
+    if task_name not in known:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown task")
+
+    audit_service.record(
+        db,
+        organization_id=staff.organization_id,
+        action="task.run_requested",
+        entity_type="task",
+        actor=staff,
+        summary=f"Queued {task_name} to run now",
+        request=request,
+    )
+    await db.commit()
+
+    # Queued rather than run inline: some of these sweep the whole platform and
+    # would hold the request open for minutes.
+    async_result = celery_app.send_task(task_name, kwargs={"_manual": True})
+    return {"task_name": task_name, "queued": True, "task_id": str(async_result.id)}

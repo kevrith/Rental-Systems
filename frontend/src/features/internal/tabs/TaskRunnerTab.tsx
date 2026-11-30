@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Play, RefreshCw, XCircle } from 'lucide-react'
 import { useState } from 'react'
 
-import { tasksApi } from '@/api'
+import { internalApi, tasksApi } from '@/api'
 import type { ScheduledTask, TaskRun } from '@/api/types'
 import {
   Alert,
@@ -44,7 +44,7 @@ export function TaskRunnerTab() {
   })
 
   const run = useMutation({
-    mutationFn: (taskName: string) => tasksApi.run(taskName),
+    mutationFn: (taskName: string) => internalApi.runTask(taskName),
     onSuccess: () => {
       setRunError(null)
       queryClient.invalidateQueries({ queryKey: queryKeys.internalTaskOverview })

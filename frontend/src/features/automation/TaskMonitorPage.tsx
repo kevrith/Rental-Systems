@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, CircleSlash, Play, RefreshCw, TriangleAlert } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { CheckCircle2, CircleSlash, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 
 import { tasksApi } from '@/api'
@@ -22,7 +22,6 @@ import {
 } from '@/components/ui'
 import { dateTime, errorMessage, relative } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
-import { useAuthStore } from '@/store/auth-store'
 
 const HEALTH_TONE: Record<TaskHealth, BadgeTone> = {
   healthy: 'success',
@@ -54,12 +53,7 @@ function describeResult(result: Record<string, unknown> | null): string {
  * why nobody was invoiced.
  */
 export function TaskMonitorPage() {
-  const queryClient = useQueryClient()
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
   const [detailFor, setDetailFor] = useState<ScheduledTask | null>(null)
-
-  const isSystemAdmin = useAuthStore((state) => state.user?.role === 'system_admin')
 
   const overview = useQuery({
     queryKey: queryKeys.scheduledTasks,
@@ -72,16 +66,6 @@ export function TaskMonitorPage() {
     queryKey: queryKeys.taskHistory(detailFor?.task_name ?? ''),
     queryFn: () => tasksApi.history(detailFor!.task_name),
     enabled: detailFor !== null,
-  })
-
-  const runNow = useMutation({
-    mutationFn: (taskName: string) => tasksApi.run(taskName),
-    onSuccess: async (result) => {
-      setError(null)
-      setNotice(`${result.task_name} queued. Refresh in a moment to see the result.`)
-      await queryClient.invalidateQueries({ queryKey: ['tasks'] })
-    },
-    onError: (err) => setError(errorMessage(err)),
   })
 
   if (overview.isPending) return <PageLoader />
@@ -105,17 +89,6 @@ export function TaskMonitorPage() {
           </Button>
         }
       />
-
-      {error && (
-        <Alert tone="danger" className="mb-4">
-          {error}
-        </Alert>
-      )}
-      {notice && (
-        <Alert tone="success" className="mb-4">
-          {notice}
-        </Alert>
-      )}
 
       {problems.length > 0 && (
         <Alert tone="danger" className="mb-4">
@@ -153,7 +126,6 @@ export function TaskMonitorPage() {
                   <Th>Last run</Th>
                   <Th>What it did</Th>
                   <Th>7 days</Th>
-                  <Th />
                 </tr>
               </thead>
               <tbody>
@@ -204,23 +176,6 @@ export function TaskMonitorPage() {
                         <span className="block text-xs text-danger-600">
                           {task.failures_7d} failed
                         </span>
-                      )}
-                    </Td>
-                    <Td>
-                      {isSystemAdmin && task.scheduled && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          loading={runNow.isPending && runNow.variables === task.task_name}
-                          icon={<Play className="h-3.5 w-3.5" />}
-                          onClick={() => {
-                            setError(null)
-                            setNotice(null)
-                            runNow.mutate(task.task_name)
-                          }}
-                        >
-                          Run now
-                        </Button>
                       )}
                     </Td>
                   </tr>
