@@ -18,8 +18,7 @@ from app.models.audit import AuditLog
 from app.models.customer_success import CustomerSuccessAlert
 from app.models.user import User
 from app.tasks.celery_app import celery_app
-from tests.conftest import Actor, unique_phone, unique_suffix
-from tests.test_customer_success import make_platform_staff
+from tests.conftest import Actor, make_platform_staff, unique_phone, unique_suffix
 from tests.test_portfolio import make_property, make_unit
 
 ADMIN_AUDIT_ACTIONS: dict[tuple[str, str], str] = {

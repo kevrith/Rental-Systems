@@ -39,7 +39,13 @@ from app.schemas.auth import (
 )
 from app.schemas.handover import AuthConfig
 from app.schemas.user import UpdateProfileRequest, UserProfile, UserRead
-from app.services import auth_service, session_service, user_service, webauthn_service
+from app.services import (
+    auth_service,
+    session_service,
+    staff_access_service,
+    user_service,
+    webauthn_service,
+)
 
 router = APIRouter()
 
@@ -232,12 +238,21 @@ async def change_password(
 # ---------------------------------------------------------------------- profile
 
 
-@router.get("/me", response_model=UserProfile)
-async def me(current_user: User = Depends(get_current_user)) -> UserProfile:
+async def _profile(db: AsyncSession, request: Request, user: User) -> UserProfile:
     return UserProfile(
-        **UserRead.model_validate(current_user).model_dump(),
-        permissions=permissions_for(current_user.role),
+        **UserRead.model_validate(user).model_dump(),
+        permissions=permissions_for(user.role),
+        admin_access=await staff_access_service.admin_access(db, user, _current_session_id(request)),
     )
+
+
+@router.get("/me", response_model=UserProfile)
+async def me(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserProfile:
+    return await _profile(db, request, current_user)
 
 
 @router.patch("/me", response_model=UserProfile)
@@ -248,7 +263,7 @@ async def update_me(
     db: AsyncSession = Depends(get_db),
 ) -> UserProfile:
     user = await user_service.update_profile(db, current_user, payload, request)
-    return UserProfile(**UserRead.model_validate(user).model_dump(), permissions=permissions_for(user.role))
+    return await _profile(db, request, user)
 
 
 @router.post("/me/data-export")
@@ -306,6 +321,7 @@ async def get_my_signature(
 @router.put("/me/signature", response_model=UserProfile)
 async def save_my_signature(
     body: SaveSignatureRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UserProfile:
@@ -318,10 +334,7 @@ async def save_my_signature(
     current_user.saved_signature = body.signature
     await db.commit()
     await db.refresh(current_user)
-    return UserProfile(
-        **UserRead.model_validate(current_user).model_dump(),
-        permissions=permissions_for(current_user.role),
-    )
+    return await _profile(db, request, current_user)
 
 
 @router.delete("/me/signature", response_model=MessageResponse)
@@ -380,10 +393,22 @@ async def revoke_other_sessions(
 # --------------------------------------------------------------------- webauthn
 
 
+async def _assert_may_manage_passkeys(db: AsyncSession, request: Request, user: User) -> None:
+    """Once a staff member has a passkey, only a session proved with it may add
+    or remove one; otherwise a stolen password could enrol the thief's own."""
+    if await staff_access_service.requires_passkey(db, user) and not (
+        await staff_access_service.is_session_verified(db, user, _current_session_id(request))
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=staff_access_service.REFUSALS["sign_in_again"]
+        )
+
+
 @router.post("/webauthn/register/options")
 async def webauthn_register_options(
-    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    request: Request, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> dict:
+    await _assert_may_manage_passkeys(db, request, current_user)
     options = await webauthn_service.registration_options(db, current_user)
     return {"options": options}
 
@@ -395,9 +420,16 @@ async def webauthn_register_verify(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> WebauthnCredentialRead:
+    await _assert_may_manage_passkeys(db, request, current_user)
+    is_first = await staff_access_service.passkey_count(db, current_user) == 0
     record = await webauthn_service.verify_registration(
         db, current_user, payload.credential, payload.device_name, request
     )
+    # Registering the first one is the proof for the session that did it.
+    if current_user.is_platform_staff and is_first:
+        await staff_access_service.mark_session_verified(db, _current_session_id(request))
+        await db.commit()
+        await db.refresh(record)
     return WebauthnCredentialRead.model_validate(record)
 
 
@@ -416,6 +448,12 @@ async def webauthn_delete_credential(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
+    await _assert_may_manage_passkeys(db, request, current_user)
+    if current_user.is_platform_staff and await staff_access_service.passkey_count(db, current_user) <= 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Add another passkey before removing your only one",
+        )
     await webauthn_service.delete_credential(db, current_user, credential_id, request)
     return MessageResponse(message="Passkey removed")
 

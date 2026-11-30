@@ -17,6 +17,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from app.core.config import settings
 from tests.conftest import Actor
 
+# The "user verified" bit: the authenticator was unlocked by PIN or biometric.
+UV = 0b00000100
+
 
 def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
@@ -44,12 +47,12 @@ class SoftAuthenticator:
             }
         )
 
-    def create(self, *, challenge_b64url: str, rp_id: str, origin: str) -> dict:
+    def create(self, *, challenge_b64url: str, rp_id: str, origin: str, user_verified: bool = True) -> dict:
         client_data = json.dumps(
             {"type": "webauthn.create", "challenge": challenge_b64url, "origin": origin}
         ).encode()
         rp_id_hash = hashlib.sha256(rp_id.encode()).digest()
-        flags = 0b01000001  # UP + AT
+        flags = 0b01000001 | (UV if user_verified else 0)  # UP + AT
         auth_data = (
             rp_id_hash
             + bytes([flags])
@@ -70,13 +73,17 @@ class SoftAuthenticator:
             },
         }
 
-    def get(self, *, challenge_b64url: str, rp_id: str, origin: str) -> dict:
+    def get(self, *, challenge_b64url: str, rp_id: str, origin: str, user_verified: bool = True) -> dict:
         self.sign_count += 1
         client_data = json.dumps(
             {"type": "webauthn.get", "challenge": challenge_b64url, "origin": origin}
         ).encode()
         rp_id_hash = hashlib.sha256(rp_id.encode()).digest()
-        auth_data = rp_id_hash + bytes([0b00000001]) + self.sign_count.to_bytes(4, "big")
+        auth_data = (
+            rp_id_hash
+            + bytes([0b00000001 | (UV if user_verified else 0)])
+            + self.sign_count.to_bytes(4, "big")
+        )
         client_data_hash = hashlib.sha256(client_data).digest()
         signature = self.private_key.sign(auth_data + client_data_hash, ec.ECDSA(hashes.SHA256()))
         return {

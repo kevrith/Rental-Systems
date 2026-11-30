@@ -32,6 +32,8 @@ class UserProfile(UserRead):
     """`/auth/me` — adds what the UI needs to render role-aware navigation."""
 
     permissions: list[str] = []
+    # Platform staff only: "ready", "setup_passkey" or "sign_in_again".
+    admin_access: str | None = None
 
 
 class UpdateProfileRequest(BaseModel):

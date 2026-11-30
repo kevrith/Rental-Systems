@@ -9,8 +9,7 @@ from app.core.security import decode_token
 from app.models.audit import AuditLog
 from app.models.organization import Organization
 from app.models.user import User
-from tests.conftest import Actor, fresh_password
-from tests.test_customer_success import make_platform_staff
+from tests.conftest import Actor, fresh_password, make_platform_staff
 
 REASON = "Support call about arrears"
 READ_ONLY = "Viewing as a customer is read-only"

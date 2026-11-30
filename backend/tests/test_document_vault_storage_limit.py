@@ -6,8 +6,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models.organization import Organization, SubscriptionPlan
-from tests.conftest import Actor
-from tests.test_customer_success import make_platform_staff
+from tests.conftest import Actor, make_platform_staff
 
 
 async def _request_upload(actor: Actor, size_bytes: int, filename: str = "doc.pdf"):

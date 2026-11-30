@@ -26,6 +26,12 @@ Credentials come from the environment, never from arguments or this file:
     SUPERADMIN_ORG_NAME    optional, defaults to "RentFlow Platform"
     SUPERADMIN_RESET_PASSWORD  optional, "true" to reset an existing account's
                            password to SUPERADMIN_PASSWORD
+    SUPERADMIN_RESET_PASSKEYS  optional, "true" to remove an existing account's
+                           passkeys and sign it out everywhere. For someone who
+                           has lost every passkey; register new ones right away.
+
+The admin area needs a passkey. A new staff account can sign in but only reach
+the passkey setup screen until one is registered.
 
 Usage (from `backend/`, with DATABASE_URL pointing at the target environment):
 
@@ -53,6 +59,7 @@ from app.core.database import AsyncSessionLocal
 from app.core.security import hash_password
 from app.models.organization import OperatingMode, Organization, SubscriptionPlan
 from app.models.user import DEFAULT_INACTIVITY_TIMEOUT_MINUTES, User, UserRole
+from app.services import staff_access_service
 from app.services.notifications import normalize_phone
 
 DEFAULT_NAME = "RentFlow Super Admin"
@@ -104,6 +111,7 @@ async def main() -> None:
     full_name = (os.getenv("SUPERADMIN_NAME") or "").strip() or DEFAULT_NAME
     org_name = (os.getenv("SUPERADMIN_ORG_NAME") or "").strip() or DEFAULT_ORG_NAME
     reset_password = (os.getenv("SUPERADMIN_RESET_PASSWORD") or "").strip().lower() == "true"
+    reset_passkeys = (os.getenv("SUPERADMIN_RESET_PASSKEYS") or "").strip().lower() == "true"
 
     # Mirrors `RegisterRequest.password` — bcrypt truncates silently past 72
     # bytes, which would make a longer password work here and fail elsewhere.
@@ -132,6 +140,9 @@ async def main() -> None:
             if reset_password:
                 existing.password_hash = hash_password(password)
                 changes.append("password reset")
+            if reset_passkeys:
+                removed = await staff_access_service.reset_passkeys(db, existing)
+                changes.append(f"{removed} passkey(s) removed and signed out")
 
             await db.commit()
             print(f"{email} already exists — {', '.join(changes) if changes else 'nothing to change'}.")
@@ -170,7 +181,7 @@ async def main() -> None:
 
     print(f"Created super admin {email} ({full_name}) in '{org_name}'.")
     print("Password: set via SUPERADMIN_PASSWORD in the environment — not shown here.")
-    print("Sign in at /login; the RentFlow staff section appears in the sidebar.")
+    print("Sign in at /login, then register a passkey to open the admin area.")
 
 
 if __name__ == "__main__":

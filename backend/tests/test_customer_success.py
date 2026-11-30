@@ -5,18 +5,11 @@ the changelog, and the internal customer-success surface.
 from sqlalchemy import text
 
 from app.models.customer_success import MilestoneKey, NpsTrigger
-from tests.conftest import TEST_PASSWORD, Actor, register_owner, unique_phone
+from tests.conftest import TEST_PASSWORD, Actor, make_platform_staff, register_owner, unique_phone
 
 BASE = "/api/v1/customer-success"
 INTERNAL = "/api/v1/internal"
 PUBLIC_HELP = "/api/v1/help"
-
-
-async def make_platform_staff(db, actor: Actor) -> None:
-    await db.execute(
-        text("UPDATE users SET is_platform_staff = true WHERE id = :id"), {"id": actor.user["id"]}
-    )
-    await db.commit()
 
 
 async def register_with_email(client, *, email: str, organization_name: str) -> Actor:

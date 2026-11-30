@@ -19,7 +19,7 @@ from app.models.organization import Organization, OrganizationEncryptionKey
 from app.models.session import Invitation, UserSession
 from app.models.user import User
 from app.services import notification_service
-from tests.conftest import Actor, fresh_password, unique_phone
+from tests.conftest import Actor, fresh_password, make_platform_staff, unique_phone
 from tests.test_portfolio import make_property, make_unit
 from tests.test_tenancy import make_tenancy, make_tenant
 
@@ -633,12 +633,7 @@ async def test_suspending_an_account_locks_it_out_and_says_why(owner: Actor, cli
     staff_user = owner.user
     organization_id = staff_user["organization_id"]
 
-    # Promote this owner to platform staff so they can drive the internal API.
-    from app.models.user import User
-
-    user = await db.get(User, uuid.UUID(staff_user["id"]))
-    user.is_platform_staff = True
-    await db.commit()
+    await make_platform_staff(db, owner)
 
     victim = await client.post(
         "/api/v1/auth/register",
@@ -686,11 +681,7 @@ async def test_only_platform_staff_can_suspend_an_account(owner: Actor) -> None:
 
 @pytest.fixture
 async def platform_staff(owner: Actor, db) -> Actor:
-    from app.models.user import User
-
-    user = await db.get(User, uuid.UUID(owner.user["id"]))
-    user.is_platform_staff = True
-    await db.commit()
+    await make_platform_staff(db, owner)
     return owner
 
 
@@ -1414,11 +1405,7 @@ async def test_each_import_kind_has_its_own_template(owner: Actor) -> None:
 
 
 async def test_help_articles_can_carry_a_tutorial_video(owner: Actor, client: AsyncClient, db) -> None:
-    from app.models.user import User
-
-    user = await db.get(User, uuid.UUID(owner.user["id"]))
-    user.is_platform_staff = True
-    await db.commit()
+    await make_platform_staff(db, owner)
 
     created = await owner.post(
         "/api/v1/internal/help-articles",
@@ -1442,11 +1429,7 @@ async def test_help_articles_can_carry_a_tutorial_video(owner: Actor, client: As
 async def test_a_video_url_must_be_https_and_from_a_known_provider(owner: Actor, db) -> None:
     """The frontend picks an embed player from `video_provider`; an arbitrary
     provider would mean an arbitrary iframe source."""
-    from app.models.user import User
-
-    user = await db.get(User, uuid.UUID(owner.user["id"]))
-    user.is_platform_staff = True
-    await db.commit()
+    await make_platform_staff(db, owner)
 
     response = await owner.post(
         "/api/v1/internal/help-articles",

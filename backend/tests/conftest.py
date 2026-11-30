@@ -3,13 +3,14 @@ import os
 import secrets
 import uuid
 from collections.abc import AsyncGenerator, Generator
+from datetime import UTC, datetime
 from typing import Any
 
 import fakeredis
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -17,7 +18,9 @@ from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.rls import enable_statements
 from app.main import app
-from app.models.user import UserRole
+from app.models.session import UserSession
+from app.models.user import User, UserRole
+from app.models.webauthn import WebauthnCredential
 from app.services import notifications
 
 # Tests run against a scratch database created and dropped per session, so they
@@ -282,6 +285,31 @@ async def register_owner(client: AsyncClient, *, organization_name: str = "Acaci
     assert response.status_code == 201, response.text
     data = response.json()
     return Actor(client, data["tokens"], data["user"])
+
+
+async def make_platform_staff(db: AsyncSession, actor: Actor) -> None:
+    """Make `actor` a staff member who has registered a passkey and signed in with it.
+
+    The ceremony itself is covered by `test_staff_passkey.py`; this sets up what
+    it leaves behind, for tests that are about the admin area rather than sign-in.
+    """
+    user = await db.get(User, uuid.UUID(actor.user["id"]))
+    user.is_platform_staff = True
+    db.add(
+        WebauthnCredential(
+            organization_id=user.organization_id,
+            user_id=user.id,
+            credential_id=f"test-{uuid.uuid4().hex}",
+            public_key="not-a-real-key",
+            device_name="Test key",
+        )
+    )
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id)
+        .values(passkey_verified_at=datetime.now(UTC))
+    )
+    await db.commit()
 
 
 @pytest.fixture

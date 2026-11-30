@@ -36,6 +36,9 @@ class UserSession(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when a platform staff member proved this session with a passkey, which
+    # is what the admin area requires (`services/staff_access_service`).
+    passkey_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="sessions")
 

@@ -32,6 +32,7 @@ from app.core.security import decode_token
 from app.models.organization import Organization
 from app.models.property import CaretakerAssignment
 from app.models.user import User, UserRole
+from app.services import staff_access_service
 
 T = TypeVar("T")
 
@@ -224,6 +225,7 @@ def require_write(*permissions: Permission):
 async def require_platform_staff(
     current_user: User = Depends(get_current_user),
     credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
     """Gate for `app.api.v1.endpoints.internal` — RentFlow's own team, not a
     tenant role. Deliberately independent of `OrgContext`: these routes read
@@ -232,6 +234,15 @@ async def require_platform_staff(
     payload = decode_token(credentials.credentials) or {}
     if not current_user.is_platform_staff or "impersonated_by" in payload:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="RentFlow staff access required")
+    try:
+        session_id = uuid.UUID(payload["sid"])
+    except (KeyError, ValueError):
+        session_id = None
+    access = await staff_access_service.admin_access(db, current_user, session_id)
+    if access is not None and access != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=staff_access_service.REFUSALS[access]
+        )
     return current_user
 
 

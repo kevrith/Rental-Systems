@@ -41,6 +41,14 @@ REGISTRATION_CHALLENGE_TTL_SECONDS = 300
 AUTHENTICATION_CHALLENGE_TTL_SECONDS = 300
 
 
+def _user_verification(user: User) -> UserVerificationRequirement:
+    """Staff must unlock the authenticator itself (PIN or biometric), so holding
+    someone's phone or security key is not enough to reach every customer."""
+    if user.is_platform_staff:
+        return UserVerificationRequirement.REQUIRED
+    return UserVerificationRequirement.PREFERRED
+
+
 def _registration_challenge_key(user_id: uuid.UUID) -> str:
     return f"webauthn_reg_challenge:{user_id}"
 
@@ -72,7 +80,7 @@ async def registration_options(db: AsyncSession, user: User) -> str:
         ],
         authenticator_selection=AuthenticatorSelectionCriteria(
             resident_key=ResidentKeyRequirement.PREFERRED,
-            user_verification=UserVerificationRequirement.PREFERRED,
+            user_verification=_user_verification(user),
         ),
     )
     await redis_client.set(
@@ -98,6 +106,7 @@ async def verify_registration(
             expected_challenge=base64.b64decode(stored_challenge),
             expected_rp_id=settings.WEBAUTHN_RP_ID,
             expected_origin=settings.WEBAUTHN_ORIGIN,
+            require_user_verification=user.is_platform_staff,
         )
     except WebAuthnException as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
@@ -166,7 +175,7 @@ async def authentication_options_for_login(
             PublicKeyCredentialDescriptor(id=webauthn.base64url_to_bytes(cred.credential_id))
             for cred in credentials
         ],
-        user_verification=UserVerificationRequirement.PREFERRED,
+        user_verification=_user_verification(user),
     )
     await redis_client.set(
         _login_challenge_key(login_challenge_token),
@@ -210,6 +219,7 @@ async def verify_login_assertion(
             expected_origin=settings.WEBAUTHN_ORIGIN,
             credential_public_key=webauthn.base64url_to_bytes(record.public_key),
             credential_current_sign_count=record.sign_count,
+            require_user_verification=user.is_platform_staff,
         )
     except WebAuthnException as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from None

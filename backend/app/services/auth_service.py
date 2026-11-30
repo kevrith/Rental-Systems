@@ -39,6 +39,7 @@ from app.services import (
     referral_service,
     security_service,
     session_service,
+    staff_access_service,
     webauthn_service,
 )
 from app.services.google_oauth import verify_google_credential
@@ -55,6 +56,7 @@ PHONE_VERIFICATION_PURPOSE = "phone_verification"
 _TOP_OF_ORGANISATION_ROLES = {UserRole.OWNER, UserRole.AGENCY_ADMIN, UserRole.SYSTEM_ADMIN}
 
 MANUAL_CODE_PROMPT = "Ask your landlord or caretaker for your sign-in code, then enter it here."
+PASSKEY_PROMPT = "Use your passkey to finish signing in."
 
 # Resending a login code costs a real SMS, so both a per-attempt cooldown and a
 # hard cap per challenge exist — a lost or slow message is one tap away, but a
@@ -414,6 +416,15 @@ async def authenticate_with_google(
 
     fingerprint = session_service.request_fingerprint(request)
     was_known = await session_service.is_known_device(db, user, fingerprint)
+
+    if await staff_access_service.requires_passkey(db, user):
+        challenge_token = await otp_service.create_login_challenge(str(user.id), device_was_known=was_known)
+        webauthn_options = await webauthn_service.authentication_options_for_login(db, challenge_token, user)
+        await db.commit()
+        return GoogleAuthResponse(
+            status="passkey_required", challenge_token=challenge_token, webauthn_options=webauthn_options
+        )
+
     tokens = await _finalize_login(db, user, request, remember_device=False, device_was_known=was_known)
 
     return GoogleAuthResponse(status="signed_in", tokens=tokens)
@@ -450,10 +461,13 @@ async def initiate_login(
     fingerprint = session_service.request_fingerprint(request)
     was_known = await session_service.is_known_device(db, user, fingerprint)
 
+    # A staff member with a passkey is asked for it every time, whatever follows.
+    passkey_only = await staff_access_service.requires_passkey(db, user)
+
     # OTP is bypassed when REQUIRE_OTP=false (dev/no-SMS-credentials mode)
     # or when the device is already trusted ("remember this device" was ticked
     # on a previous login from this browser).
-    if (
+    if not passkey_only and (
         not settings.REQUIRE_OTP
         or await session_service.is_trusted_device(db, user, fingerprint)
         or (is_manual_otp() and _has_no_one_above(user))
@@ -462,7 +476,7 @@ async def initiate_login(
         return LoginChallengeResponse(otp_required=False, message="Signed in successfully", tokens=tokens)
 
     manual = is_manual_otp()
-    if not manual:
+    if not manual and not passkey_only:
         code = await otp_service.generate_otp(LOGIN_OTP_PURPOSE, str(user.id))
         await get_sms_notifier().send(
             user.phone_number, f"Your RentFlow login code is {code}. It expires in 5 minutes."
@@ -484,8 +498,12 @@ async def initiate_login(
         otp_required=True,
         challenge_token=challenge_token,
         expires_in=otp_service.code_ttl_seconds(),
-        message=MANUAL_CODE_PROMPT if manual else f"Enter the code sent to {_mask_phone(user.phone_number)}",
-        delivery="manual" if manual else "sms",
+        message=(
+            PASSKEY_PROMPT
+            if passkey_only
+            else MANUAL_CODE_PROMPT if manual else f"Enter the code sent to {_mask_phone(user.phone_number)}"
+        ),
+        delivery="passkey" if passkey_only else "manual" if manual else "sms",
         webauthn_options=webauthn_options,
     )
 
@@ -504,6 +522,10 @@ async def resend_login_otp(db: AsyncSession, challenge_token: str) -> MessageRes
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Login session expired — please log in again"
         )
     user_id = challenge["user_id"]
+
+    user = await db.get(User, user_id)
+    if user is not None and await staff_access_service.requires_passkey(db, user):
+        return MessageResponse(message=PASSKEY_PROMPT)
 
     if is_manual_otp():
         # There is nothing to resend: the code comes from a person, not from us.
@@ -560,6 +582,8 @@ async def complete_login(
     user = await db.get(User, user_id)
     if not user or not user.is_active or user.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
+    if await staff_access_service.requires_passkey(db, user):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Use your passkey to sign in")
 
     return await _finalize_login(
         db,
@@ -602,6 +626,7 @@ async def complete_login_with_webauthn(
         request,
         remember_device=remember_device or challenge["remember_device"],
         device_was_known=challenge["device_was_known"],
+        passkey_verified=user.is_platform_staff,
     )
 
 
@@ -612,8 +637,11 @@ async def _finalize_login(
     *,
     remember_device: bool,
     device_was_known: bool,
+    passkey_verified: bool = False,
 ) -> TokenResponse:
     session, tokens = await session_service.create_session(db, user, request)
+    if passkey_verified:
+        session.passkey_verified_at = datetime.now(UTC)
     user.last_login_at = datetime.now(UTC)
 
     if remember_device:

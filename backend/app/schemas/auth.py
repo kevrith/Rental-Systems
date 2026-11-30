@@ -52,6 +52,7 @@ class LoginChallengeResponse(BaseModel):
     tokens: TokenResponse | None = None
     # "manual" means no SMS was sent: the code comes from a landlord or
     # caretaker, so the screen has to say that instead of "check your SMS".
+    # "passkey" means no code will do: platform staff finish with a passkey.
     delivery: str = "sms"
     # Set only when this user has a passkey registered (US-108) — the frontend
     # offers it as an alternative to the SMS code, never a replacement for it.
@@ -105,10 +106,13 @@ class GoogleAuthResponse(BaseModel):
     plus the details Google can supply, so the frontend can collect the rest
     (org name, account type, phone) via `POST /auth/google/register`."""
 
-    status: str = Field(description="'signed_in' or 'needs_registration'")
+    status: str = Field(description="'signed_in', 'needs_registration' or 'passkey_required'")
     tokens: TokenResponse | None = None
     email: EmailStr | None = None
     full_name: str | None = None
+    # Set with 'passkey_required', to finish through `/login/verify-webauthn`.
+    challenge_token: str | None = None
+    webauthn_options: str | None = None
 
 
 class GoogleRegisterRequest(BaseModel):
