@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { PasskeySetupPage } from '@/features/internal/PasskeySetupPage'
 import { API_BASE_URL } from '@/lib/api-client'
+import { useAuthStore } from '@/store/auth-store'
 
 const server = setupServer(
   http.get(`${API_BASE_URL}/auth/webauthn/credentials`, () => HttpResponse.json([])),
@@ -16,7 +17,11 @@ const server = setupServer(
   ),
 )
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  server.resetHandlers()
+})
 afterAll(() => server.close())
 
 function renderPage() {
@@ -49,6 +54,17 @@ describe('PasskeySetupPage', () => {
         'This browser cannot use passkeys. Open RentFlow on its main address in an up-to-date browser.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('logs out when left idle, so nobody else can add their passkey', async () => {
+    vi.useFakeTimers()
+    server.use(http.post(`${API_BASE_URL}/auth/logout`, () => HttpResponse.json({ message: 'Signed out' })))
+    useAuthStore.getState().setSession({ accessToken: 'a', refreshToken: 'r' })
+    renderPage()
+
+    await vi.advanceTimersByTimeAsync(31 * 60_000)
+
+    await vi.waitFor(() => expect(useAuthStore.getState().accessToken).toBeNull())
   })
 
   it("shows the server's reason when registering fails", async () => {

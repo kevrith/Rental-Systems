@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_platform_staff
+from app.api.deps import request_session_id, require_platform_staff
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.billing import Payment
@@ -971,6 +971,7 @@ async def impersonate_user(
     payload: ImpersonateRequest,
     request: Request,
     staff: User = Depends(require_platform_staff),
+    staff_session_id: uuid.UUID = Depends(request_session_id),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Mint a short-lived, read-only token for viewing a customer's account.
@@ -1021,6 +1022,8 @@ async def impersonate_user(
             "org_id": str(target.organization_id),
             "role": target.role.value,
             "impersonated_by": str(staff.id),
+            # The view lives only as long as this sign-in does.
+            "staff_sid": str(staff_session_id),
         },
     )
     return {

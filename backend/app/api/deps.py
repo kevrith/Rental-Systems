@@ -70,9 +70,23 @@ def _owner_portal_may(request: Request) -> bool:
     return (request.method, path) in _OWNER_PORTAL_ROUTES
 
 
+def _session_id(claim: object) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(claim))
+    except ValueError:
+        return None
+
+
+async def request_session_id(
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
+) -> uuid.UUID | None:
+    """The sign-in session the caller's access token belongs to."""
+    return _session_id((decode_token(credentials.credentials) or {}).get("sid"))
+
+
 async def _assert_may_view(request: Request, payload: dict, db: AsyncSession) -> None:
     """The rules for a "view as" token: read-only, and only while the staff
-    member who started it is still active staff."""
+    member who started it is still active staff, signed in on the same session."""
     if request.method not in _VIEW_ONLY_METHODS:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Viewing as a customer is read-only"
@@ -81,7 +95,16 @@ async def _assert_may_view(request: Request, payload: dict, db: AsyncSession) ->
         staff = await db.get(User, uuid.UUID(payload["impersonated_by"]))
     except (TypeError, ValueError):
         staff = None
-    if not staff or not staff.is_platform_staff or not staff.is_active or staff.deleted_at is not None:
+    if (
+        not staff
+        or not staff.is_platform_staff
+        or not staff.is_active
+        or staff.deleted_at is not None
+        # Signing out, or everywhere after losing a device, ends the view too.
+        or not await staff_access_service.is_session_verified(
+            db, staff, _session_id(payload.get("staff_sid"))
+        )
+    ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This view has ended")
 
 
@@ -234,11 +257,7 @@ async def require_platform_staff(
     payload = decode_token(credentials.credentials) or {}
     if not current_user.is_platform_staff or "impersonated_by" in payload:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="RentFlow staff access required")
-    try:
-        session_id = uuid.UUID(payload["sid"])
-    except (KeyError, ValueError):
-        session_id = None
-    access = await staff_access_service.admin_access(db, current_user, session_id)
+    access = await staff_access_service.admin_access(db, current_user, _session_id(payload.get("sid")))
     if access is not None and access != "ready":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail=staff_access_service.REFUSALS[access]

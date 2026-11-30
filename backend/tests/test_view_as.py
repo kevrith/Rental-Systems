@@ -148,3 +148,18 @@ async def test_the_user_list_says_who_is_staff(owner: Actor, other_owner: Actor,
 
     rows = (await owner.get("/api/v1/internal/users", params={"search": other_owner.user["email"]})).json()
     assert [row["is_platform_staff"] for row in rows] == [False]
+
+
+async def test_a_view_ends_with_the_staff_session_that_started_it(
+    owner: Actor, other_owner: Actor, client, db
+) -> None:
+    """Signing out everywhere, say after losing a laptop, has to reach the view too."""
+    view = await _view(client, db, owner, other_owner)
+    assert (await view.get("/api/v1/auth/me")).status_code == 200
+
+    signed_out = await owner.post("/api/v1/auth/logout", json={})
+    assert signed_out.status_code == 200, signed_out.text
+
+    ended = await view.get("/api/v1/auth/me")
+    assert ended.status_code == 401, ended.text
+    assert ended.json()["detail"] == "This view has ended"

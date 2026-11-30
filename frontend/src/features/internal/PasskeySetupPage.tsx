@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { authApi } from '@/api/auth'
 import { Alert, Button } from '@/components/ui'
 import { PasskeysCard } from '@/features/settings/SettingsPage'
+import { useInactivityLogout } from '@/hooks/use-inactivity-logout'
 import { queryKeys } from '@/lib/query-client'
 import { PASSKEY_UNSUPPORTED, isWebauthnSupported } from '@/lib/webauthn'
 import { useAuthStore } from '@/store/auth-store'
@@ -16,6 +17,10 @@ import { useAuthStore } from '@/store/auth-store'
 export function PasskeySetupPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+
+  // Outside the admin layout, so it needs its own: an unattended screen here
+  // would let whoever sits down register their own passkey.
+  useInactivityLogout()
 
   const finish = async () => {
     // The profile says what the admin area will accept, so read it again first.
