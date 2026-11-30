@@ -1,12 +1,13 @@
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -20,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.access import AccessSource
 from app.core.database import Base
 from app.models.base import TimestampMixin, UUIDPrimaryKeyMixin
 
@@ -85,6 +87,17 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # When dunning gave up on a paid subscription. Cleared the moment a charge
     # succeeds, so paying a late invoice restores writing immediately.
     subscription_lapsed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # How long the account can add and change data, and what granted that. The
+    # rules that read these are in `app.core.access`. `access_until` is the last
+    # working day; null means there is no end.
+    access_source: Mapped[AccessSource] = mapped_column(
+        Enum(AccessSource, name="access_source"),
+        default=AccessSource.TRIAL,
+        server_default=AccessSource.TRIAL.name,
+        nullable=False,
+    )
+    access_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    access_grace_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # Branding, used on leases, invoices and receipts (US-016, US-023).
