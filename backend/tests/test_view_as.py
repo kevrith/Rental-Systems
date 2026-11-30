@@ -138,3 +138,14 @@ async def test_the_view_token_is_short_lived_and_cannot_be_refreshed(
     assert "refresh_token" not in body
     organization = await db.get(Organization, uuid.UUID(other_owner.user["organization_id"]))
     assert body["organization_name"] == organization.name
+
+
+async def test_the_user_list_says_who_is_staff(owner: Actor, other_owner: Actor, db) -> None:
+    """The admin screen offers "view as" for customers only, so it has to know."""
+    await make_platform_staff(db, owner)
+
+    rows = (await owner.get("/api/v1/internal/users", params={"search": owner.user["email"]})).json()
+    assert [row["is_platform_staff"] for row in rows] == [True]
+
+    rows = (await owner.get("/api/v1/internal/users", params={"search": other_owner.user["email"]})).json()
+    assert [row["is_platform_staff"] for row in rows] == [False]

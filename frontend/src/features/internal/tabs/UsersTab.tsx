@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, KeyRound, LogIn, LogOut, Search, ToggleLeft, ToggleRight } from 'lucide-react'
+import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, KeyRound, LogOut, Search, ToggleLeft, ToggleRight } from 'lucide-react'
 import { useState } from 'react'
 
 import { internalApi } from '@/api'
@@ -11,6 +11,7 @@ import {
   CardBody,
   Dialog,
   EmptyState,
+  Field,
   Input,
   PageLoader,
   Select,
@@ -20,6 +21,7 @@ import {
 } from '@/components/ui'
 import { errorMessage, humanize, relative, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
+import { startViewAs } from '@/lib/view-as'
 
 const ROLE_TONE: Record<string, 'neutral' | 'info' | 'brand' | 'success' | 'warn' | 'danger'> = {
   system_admin: 'danger',
@@ -54,7 +56,8 @@ export function UsersTab() {
   const [sortDir, setSortDir] = useState<SortDir>('desc')
   const [resetTarget, setResetTarget] = useState<string | null>(null)
   const [resetResult, setResetResult] = useState<{ reset_url: string; expires_at: string } | null>(null)
-  const [impersonateResult, setImpersonateResult] = useState<{ access_token: string; target_user: { full_name: string; email: string; role: string } } | null>(null)
+  const [viewing, setViewing] = useState<{ id: string; full_name: string } | null>(null)
+  const [reason, setReason] = useState('')
   const [page, setPage] = useState(0)
   const PAGE_SIZE = 25
 
@@ -92,9 +95,9 @@ export function UsersTab() {
     mutationFn: (id: string) => internalApi.revokeUserSessions(id),
   })
 
-  const impersonate = useMutation({
-    mutationFn: (id: string) => internalApi.impersonateUser(id),
-    onSuccess: (data) => setImpersonateResult(data),
+  const viewAs = useMutation({
+    mutationFn: (id: string) => internalApi.impersonateUser(id, reason.trim()),
+    onSuccess: startViewAs,
   })
 
   const resetPassword = useMutation({
@@ -235,18 +238,19 @@ export function UsersTab() {
                           onClick={() => revokeSessions.mutate(user.id)}
                           title="Revoke all sessions"
                         />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<LogIn className="h-3.5 w-3.5 text-brand-500" />}
-                          loading={impersonate.isPending}
-                          onClick={() => {
-                            if (confirm(`Sign in as ${user.full_name}? This will be logged in the audit trail.`)) {
-                              impersonate.mutate(user.id)
-                            }
-                          }}
-                          title="Sign in as this user"
-                        />
+                        {user.is_active && !user.is_platform_staff && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<Eye className="h-3.5 w-3.5 text-brand-500" />}
+                            onClick={() => {
+                              viewAs.reset()
+                              setReason('')
+                              setViewing(user)
+                            }}
+                            title="View as this user"
+                          />
+                        )}
                       </div>
                     </Td>
                   </tr>
@@ -269,26 +273,33 @@ export function UsersTab() {
         </div>
       )}
 
-      {impersonateResult && (
-        <Dialog open onClose={() => setImpersonateResult(null)} title="Impersonation session" size="sm">
-          <div className="space-y-3">
-            <div className="rounded-lg border border-warn-200 bg-warn-50 px-3 py-2 text-xs text-warn-700 dark:border-warn-800 dark:bg-warn-950 dark:text-warn-400">
-              You are about to sign in as <strong>{impersonateResult.target_user.full_name}</strong> ({impersonateResult.target_user.role}).
-              This session expires in 30 minutes and cannot be refreshed. The action is recorded in the audit log.
-            </div>
-            <p className="text-xs text-slate-500">Copy the token and use it as a Bearer token, or open the app in a private window and paste it into the browser console: <code>localStorage.setItem('access_token', '...')</code></p>
-            <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-700 dark:text-slate-300">
-                {impersonateResult.access_token}
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => navigator.clipboard.writeText(impersonateResult.access_token)}
-              >
-                Copy
+      {viewing && (
+        <Dialog
+          open
+          onClose={() => setViewing(null)}
+          title={`View as ${viewing.full_name}`}
+          description="You will see their screens. You cannot change anything, and the view ends after 30 minutes."
+          size="sm"
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setViewing(null)}>
+                Cancel
               </Button>
-            </div>
+              <Button
+                loading={viewAs.isPending}
+                disabled={reason.trim().length < 5}
+                onClick={() => viewAs.mutate(viewing.id)}
+              >
+                View as customer
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Field label="Reason" hint="Recorded in their audit log." required>
+              <Input value={reason} maxLength={300} onChange={(event) => setReason(event.target.value)} />
+            </Field>
+            {viewAs.isError && <Alert tone="danger">{errorMessage(viewAs.error)}</Alert>}
           </div>
         </Dialog>
       )}

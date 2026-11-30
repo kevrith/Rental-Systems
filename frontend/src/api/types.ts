@@ -2283,6 +2283,7 @@ export interface PlatformUser {
   phone_number: string
   role: string
   is_active: boolean
+  is_platform_staff: boolean
   last_login_at: string | null
   created_at: string
   organization_id: string

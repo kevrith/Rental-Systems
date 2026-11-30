@@ -2,8 +2,10 @@ import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { submitOrQueue } from '@/hooks/use-offline-queue'
 import { API_BASE_URL } from '@/lib/api-client'
 import { clearAll, count, enqueue, flush, list, remove, subscribe } from '@/lib/offline-queue'
+import { VIEW_AS_KEY } from '@/lib/view-as'
 import { useAuthStore } from '@/store/auth-store'
 
 /**
@@ -214,6 +216,43 @@ describe('remove and clearAll', () => {
   it('empties the queue', async () => {
     await enqueue({ method: 'POST', url: '/a', label: 'first' })
     await clearAll()
+    expect(await count()).toBe(0)
+  })
+})
+
+describe('while viewing as a customer', () => {
+  beforeEach(() => {
+    sessionStorage.setItem(VIEW_AS_KEY, JSON.stringify({ userName: 'Jane', organizationName: 'Acacia' }))
+  })
+
+  afterEach(() => sessionStorage.clear())
+
+  it('does not replay waiting actions with the customer token, or mark them failed', async () => {
+    await enqueue({ method: 'POST', url: '/payments', label: 'Cash payment for A1' })
+
+    // `onUnhandledRequest: 'error'` fails the test if anything is sent.
+    const result = await flush()
+
+    expect(result).toEqual({ synced: 0, failed: 0, conflicts: [] })
+    expect((await list()).map((item) => item.status)).toEqual(['pending'])
+  })
+
+  it('never queues a new action, even with no connection', async () => {
+    offline()
+    let ran = false
+
+    const outcome = await submitOrQueue({
+      run: async () => {
+        ran = true
+        return 'sent'
+      },
+      method: 'POST',
+      url: '/payments',
+      label: 'Cash payment for A1',
+    })
+
+    expect(ran).toBe(true)
+    expect(outcome).toEqual({ queued: false, data: 'sent' })
     expect(await count()).toBe(0)
   })
 })

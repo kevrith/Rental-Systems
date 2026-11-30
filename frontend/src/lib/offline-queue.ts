@@ -17,6 +17,7 @@
 import { openDB, type IDBPDatabase } from 'idb'
 
 import { apiClient } from '@/lib/api-client'
+import { getViewAs } from '@/lib/view-as'
 
 const DB_NAME = 'rentflow-offline'
 const DB_VERSION = 1
@@ -114,7 +115,9 @@ export async function flush(): Promise<SyncResult> {
   const result: SyncResult = { synced: 0, failed: 0, conflicts: [] }
 
   // A second flush while one is running would replay the same items twice.
-  if (syncing || !navigator.onLine) return result
+  // Nor while viewing a customer: the waiting actions are someone else's, and
+  // would be refused with the view token and marked as failed.
+  if (syncing || !navigator.onLine || getViewAs()) return result
   syncing = true
 
   try {

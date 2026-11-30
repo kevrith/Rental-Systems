@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 
 import * as queue from '@/lib/offline-queue'
+import { getViewAs } from '@/lib/view-as'
 
 export type SyncState = 'synced' | 'pending' | 'syncing' | 'offline' | 'error'
 
@@ -95,6 +96,9 @@ export async function submitOrQueue<T>(options: {
   body?: unknown
   label: string
 }): Promise<{ queued: boolean; data?: T }> {
+  // A view is read-only; queueing would replay the change later as someone else.
+  if (getViewAs()) return { queued: false, data: await options.run() }
+
   if (!navigator.onLine) {
     await queue.enqueue({
       method: options.method,

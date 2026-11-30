@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
+
+import { endViewAs, getViewAs } from '@/lib/view-as'
 
 export interface AuthUser {
   id: string
@@ -77,11 +79,20 @@ export const useAuthStore = create<AuthState>()(
       setUser: (user) => set({ user }),
       setOrganization: (organization) => set({ organization }),
       touch: () => set({ lastActivityAt: Date.now() }),
-      logout: () =>
-        set({ accessToken: null, refreshToken: null, user: null, organization: null }),
+      logout: () => {
+        // Inside a view there is no sign-in of its own to end: leaving the view
+        // is all that "log out", a timeout or a rejected token can mean.
+        if (getViewAs()) {
+          endViewAs()
+          return
+        }
+        set({ accessToken: null, refreshToken: null, user: null, organization: null })
+      },
     }),
     {
       name: 'rentflow-auth',
+      // A view keeps its session in the tab; see `lib/view-as`.
+      storage: createJSONStorage(() => (getViewAs() ? sessionStorage : localStorage)),
       // `lastActivityAt` is intentionally not persisted: a browser reopened the
       // next morning should not be judged against yesterday's timestamp.
       partialize: ({ accessToken, refreshToken, user, organization }) => ({

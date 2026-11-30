@@ -1,6 +1,7 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 
 import { deviceId } from '@/lib/device'
+import { getViewAs } from '@/lib/view-as'
 import { useAuthStore } from '@/store/auth-store'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000/api/v1'
@@ -68,6 +69,13 @@ apiClient.interceptors.response.use(
   async (error: AxiosError) => {
     const config = error.config as RetriableConfig | undefined
     const status = error.response?.status
+
+    // A rejected view token ends the view, on any path. It must never be
+    // renewed: that would quietly turn the next request into a staff request.
+    if (status === 401 && getViewAs()) {
+      useAuthStore.getState().logout()
+      return Promise.reject(error)
+    }
 
     // Only a 401 is recoverable. A 403 means the role or tenant is wrong, and
     // no amount of refreshing will change that. Auth endpoints that return 401

@@ -5,10 +5,12 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { portalApi } from '@/api'
 import { authApi } from '@/api/auth'
 import { InstallPrompt } from '@/components/InstallPrompt'
+import { ViewAsBanner } from '@/components/ViewAsBanner'
 import { AppHeader } from '@/components/ui/layout'
 import { useInactivityLogout } from '@/hooks/use-inactivity-logout'
 import { cn } from '@/lib/cn'
 import { queryKeys } from '@/lib/query-client'
+import { getViewAs } from '@/lib/view-as'
 import { useAuthStore } from '@/store/auth-store'
 
 const TABS = [
@@ -47,6 +49,7 @@ export function PortalShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
+      <ViewAsBanner />
       <AppHeader
         title={home.data?.organization_name ?? 'Tenant portal'}
         subtitle={firstName ? `Hello, ${firstName}` : undefined}
@@ -75,7 +78,7 @@ export function PortalShell() {
         <Outlet />
       </main>
 
-      <InstallPrompt />
+      {!getViewAs() && <InstallPrompt />}
 
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white pb-safe">
         <ul className="mx-auto flex max-w-lg">

@@ -1169,8 +1169,13 @@ export const internalApi = {
     post<{ reset_url: string; expires_at: string }>(`/internal/users/${id}/reset-password`),
   revokeUserSessions: (id: string) =>
     post<{ message: string }>(`/internal/users/${id}/revoke-sessions`),
-  impersonateUser: (id: string) =>
-    post<{ access_token: string; expires_in: number; target_user: { id: string; full_name: string; email: string; role: string; organization_id: string } }>(`/internal/users/${id}/impersonate`),
+  impersonateUser: (id: string, reason: string) =>
+    post<{
+      access_token: string
+      expires_in: number
+      organization_name: string
+      target_user: { id: string; full_name: string; email: string; role: string; organization_id: string }
+    }>(`/internal/users/${id}/impersonate`, { reason }),
   auditLog: (params?: { search?: string; action?: string; organization_id?: string; date_from?: string; date_to?: string; limit?: number; offset?: number }) =>
     get<{ total: number; rows: AuditLogEntry[] }>('/internal/audit-log', params),
   /** Platform staff only: these tasks act across every organisation. */

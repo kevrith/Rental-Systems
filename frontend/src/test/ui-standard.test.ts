@@ -47,6 +47,7 @@ const CONVERTED = [
   '../components/layout/AdminShell.tsx',
   '../features/internal/AdminPage.tsx',
   '../features/internal/AdminAccountPage.tsx',
+  '../components/ViewAsBanner.tsx',
 ]
 
 describe('readable text', () => {

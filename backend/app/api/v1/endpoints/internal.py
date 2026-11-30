@@ -173,6 +173,7 @@ async def list_all_users(
                 "phone_number": user.phone_number,
                 "role": user.role.value,
                 "is_active": user.is_active,
+                "is_platform_staff": user.is_platform_staff,
                 "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
                 "created_at": user.created_at.isoformat(),
                 "organization_id": str(user.organization_id),

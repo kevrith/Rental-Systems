@@ -1,8 +1,9 @@
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { API_BASE_URL, apiClient, geoHeaders } from '@/lib/api-client'
+import { VIEW_AS_KEY, getViewAs } from '@/lib/view-as'
 import { useAuthStore } from '@/store/auth-store'
 
 /**
@@ -196,5 +197,35 @@ describe('geoHeaders', () => {
 
   it('sends nothing when the browser refused location', () => {
     expect(geoHeaders(null)).toEqual({})
+  })
+})
+
+describe('while viewing as a customer', () => {
+  const replace = vi.fn()
+
+  beforeEach(() => {
+    replace.mockReset()
+    signIn()
+    sessionStorage.setItem(VIEW_AS_KEY, JSON.stringify({ userName: 'Jane', organizationName: 'Acacia' }))
+    vi.stubGlobal('location', { href: 'http://localhost/', origin: 'http://localhost', replace })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    sessionStorage.clear()
+  })
+
+  // `/auth/me` is normally left alone on a 401; a view must still end on it.
+  it.each(['/auth/me', '/properties'])('ends the view on a 401 from %s and never refreshes', async (path) => {
+    server.use(
+      countingRefresh(),
+      http.get(url(path), () => HttpResponse.json({ detail: 'This view has ended' }, { status: 401 })),
+    )
+
+    await expect(apiClient.get(path)).rejects.toThrow()
+
+    expect(refreshCalls).toBe(0)
+    expect(getViewAs()).toBeNull()
+    expect(replace).toHaveBeenCalledWith('/internal/users')
   })
 })

@@ -46,6 +46,7 @@ import { authApi } from '@/api/auth'
 import { isTokenExpired } from '@/lib/api-client'
 import { SyncIndicator } from '@/components/SyncIndicator'
 import { Badge, Button } from '@/components/ui'
+import { ViewAsBanner } from '@/components/ViewAsBanner'
 import { CommandPalette } from '@/components/CommandPalette'
 import { InstallPrompt } from '@/components/InstallPrompt'
 import { ChangelogWidget } from '@/features/success/ChangelogWidget'
@@ -57,6 +58,7 @@ import { useInactivityLogout } from '@/hooks/use-inactivity-logout'
 import { cn } from '@/lib/cn'
 import { initials } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
+import { getViewAs } from '@/lib/view-as'
 import { useAuthStore, type AuthOrganization } from '@/store/auth-store'
 import { useCommandPaletteStore } from '@/store/command-palette-store'
 
@@ -317,6 +319,9 @@ export function AppShell() {
 
   useInactivityLogout()
 
+  // Prompts and pop-ups are for the customer to answer, not for staff looking.
+  const viewing = getViewAs() !== null
+
   const organization = useQuery({
     queryKey: queryKeys.organization,
     queryFn: organizationApi.me,
@@ -405,6 +410,7 @@ export function AppShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <ViewAsBanner />
         <header className="shrink-0 flex items-center gap-1 border-b border-slate-200 bg-white px-2 py-3 sm:gap-3 sm:px-4 dark:border-slate-800 dark:bg-slate-900 z-30">
           <button
             type="button"
@@ -449,7 +455,7 @@ export function AppShell() {
             <Search className="h-5 w-5" />
           </button>
 
-          <SyncIndicator compact />
+          {!viewing && <SyncIndicator compact />}
 
           <button
             type="button"
@@ -484,10 +490,14 @@ export function AppShell() {
       </div>
 
       <HelpPanel open={helpOpen} onClose={() => setHelpOpen(false)} />
-      <OnboardingWizard />
-      <NpsPopup />
-      <MilestoneCelebration />
-      <InstallPrompt />
+      {!viewing && (
+        <>
+          <OnboardingWizard />
+          <NpsPopup />
+          <MilestoneCelebration />
+          <InstallPrompt />
+        </>
+      )}
       <CommandPalette />
     </div>
   )
