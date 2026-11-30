@@ -959,28 +959,38 @@ async def revoke_user_sessions(
     return {"message": "All sessions revoked"}
 
 
+class ImpersonateRequest(BaseModel):
+    # Recorded in the customer's own audit log, so keep it short enough to fit.
+    reason: str = Field(min_length=5, max_length=300)
+
+
 @router.post("/users/{user_id}/impersonate")
 async def impersonate_user(
     user_id: uuid.UUID,
+    payload: ImpersonateRequest,
     request: Request,
     staff: User = Depends(require_platform_staff),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Mint a short-lived access token scoped to another user for debugging.
+    """Mint a short-lived, read-only token for viewing a customer's account.
 
-    The token carries an `impersonated_by` claim so every downstream action
-    is attributable to the staff member, not the account holder. The session
-    is not persisted — there is no refresh token and no session row — so it
-    expires in 30 minutes and cannot be extended.
+    The `impersonated_by` claim is what makes it read-only (`api.deps`). The
+    session is not persisted — there is no refresh token and no session row — so
+    it expires in 30 minutes and cannot be extended.
     """
 
     target = await db.get(User, user_id)
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
-    if not target.is_active:
-        raise HTTPException(status_code=400, detail="Cannot impersonate a disabled user")
-    if target.role.value == "system_admin":
-        raise HTTPException(status_code=403, detail="Cannot impersonate another staff member")
+    if target.is_platform_staff:
+        raise HTTPException(status_code=403, detail="Staff accounts cannot be viewed")
+    if not target.is_active or target.deleted_at is not None:
+        raise HTTPException(status_code=400, detail="A disabled user cannot be viewed")
+    organization = await _load_organization(db, target.organization_id)
+    if not organization.is_active:
+        raise HTTPException(
+            status_code=409, detail="This organisation is suspended. Reactivate it before viewing."
+        )
 
     audit_service.record(
         db,
@@ -989,7 +999,10 @@ async def impersonate_user(
         entity_type="user",
         entity_id=target.id,
         actor=staff,
-        summary=f"Staff member {staff.full_name} started an impersonation session for {target.full_name}",
+        summary=(
+            f"RentFlow staff member {staff.full_name} started viewing as {target.full_name}. "
+            f"Reason: {payload.reason}"
+        ),
         request=request,
     )
     await db.commit()
@@ -1012,6 +1025,7 @@ async def impersonate_user(
     return {
         "access_token": access_token,
         "expires_in": 1800,
+        "organization_name": organization.name,
         "target_user": {
             "id": str(target.id),
             "full_name": target.full_name,

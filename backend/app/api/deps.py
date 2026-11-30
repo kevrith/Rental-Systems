@@ -37,6 +37,10 @@ T = TypeVar("T")
 
 _bearer_scheme = HTTPBearer()
 
+# What a staff member viewing a customer's account may send. Everything else is
+# a change, and a view never changes anything.
+_VIEW_ONLY_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 # Everything an owner client may reach in the organisation. Their role is
 # read-only, but only the portal summary narrows its answer to their own
 # properties, so any other route would show them other owners' data. Default
@@ -65,13 +69,32 @@ def _owner_portal_may(request: Request) -> bool:
     return (request.method, path) in _OWNER_PORTAL_ROUTES
 
 
+async def _assert_may_view(request: Request, payload: dict, db: AsyncSession) -> None:
+    """The rules for a "view as" token: read-only, and only while the staff
+    member who started it is still active staff."""
+    if request.method not in _VIEW_ONLY_METHODS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Viewing as a customer is read-only"
+        )
+    try:
+        staff = await db.get(User, uuid.UUID(payload["impersonated_by"]))
+    except (TypeError, ValueError):
+        staff = None
+    if not staff or not staff.is_platform_staff or not staff.is_active or staff.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This view has ended")
+
+
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     payload = decode_token(credentials.credentials)
     if not payload or payload.get("type") != "access":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+
+    if "impersonated_by" in payload:
+        await _assert_may_view(request, payload, db)
 
     try:
         user_id = uuid.UUID(payload["sub"])
@@ -198,12 +221,16 @@ def require_write(*permissions: Permission):
     return dependency
 
 
-async def require_platform_staff(current_user: User = Depends(get_current_user)) -> User:
+async def require_platform_staff(
+    current_user: User = Depends(get_current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
+) -> User:
     """Gate for `app.api.v1.endpoints.internal` — RentFlow's own team, not a
     tenant role. Deliberately independent of `OrgContext`: these routes read
     across every organisation, so there is no single tenant to resolve.
     """
-    if not current_user.is_platform_staff:
+    payload = decode_token(credentials.credentials) or {}
+    if not current_user.is_platform_staff or "impersonated_by" in payload:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="RentFlow staff access required")
     return current_user
 
