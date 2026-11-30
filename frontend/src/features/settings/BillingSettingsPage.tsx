@@ -34,6 +34,11 @@ const STATUS_TONE = {
   cancelled: 'neutral',
 } as const
 
+/** The last day paid for is still a working day. */
+function hasEnded(subscription: Subscription): boolean {
+  return subscription.current_period_end < new Date().toLocaleDateString('en-CA')
+}
+
 export function BillingSettingsPage() {
   const queryClient = useQueryClient()
   const [interval, setInterval] = useState<BillingInterval>('monthly')
@@ -102,7 +107,12 @@ export function BillingSettingsPage() {
         <CardBody className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {plans.data?.map((plan) => {
             const price = interval === 'annual' ? plan.annual : plan.monthly
-            const isCurrent = current?.plan === plan.id && current.interval === interval
+            // Blocked only while there are paid days to lose: paying again is how
+            // a late, lapsed or run-out account comes back.
+            const isCurrent =
+              current?.plan === plan.id &&
+              current.interval === interval &&
+              (current.status === 'active' || (current.status === 'cancelled' && !hasEnded(current)))
             return (
               <div
                 key={plan.id}
@@ -201,6 +211,7 @@ function CurrentPlan({
 }) {
   const lapsed = subscription.status === 'lapsed'
   const pastDue = subscription.status === 'past_due'
+  const ended = Boolean(subscription.cancelled_at) && hasEnded(subscription)
 
   return (
     <Card>
@@ -227,7 +238,7 @@ function CurrentPlan({
           <Row label="Amount" value={kes(subscription.amount)} />
           <Row label="Current period ends" value={shortDate(subscription.current_period_end)} />
           <Row
-            label={subscription.cancelled_at ? 'Access until' : 'Next charge'}
+            label={ended ? 'Ended' : subscription.cancelled_at ? 'Access until' : 'Next charge'}
             value={
               subscription.cancelled_at
                 ? shortDate(subscription.current_period_end)
@@ -249,7 +260,13 @@ function CurrentPlan({
             Cancel subscription
           </Button>
         )}
-        {subscription.cancelled_at && (
+        {ended && (
+          <p className="text-sm text-slate-500">
+            Your subscription ended on {shortDate(subscription.current_period_end)}. Your records are
+            still here. Choose a plan to add or change data again.
+          </p>
+        )}
+        {subscription.cancelled_at && !ended && (
           <p className="flex items-center gap-1.5 text-sm text-slate-500">
             <CheckCircle2 className="h-4 w-4" />
             Cancelled. You keep full access until {shortDate(subscription.current_period_end)}.

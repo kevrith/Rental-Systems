@@ -103,7 +103,9 @@ async def current_subscription(
     db: AsyncSession = Depends(get_db),
 ) -> SubscriptionRead | None:
     subscription = await subscription_service.get_subscription(db, context.organization_id)
-    return SubscriptionRead.model_validate(subscription) if subscription else None
+    if subscription is None or not await subscription_service.has_paid(db, subscription.id):
+        return None
+    return SubscriptionRead.model_validate(subscription)
 
 
 @router.post("/subscription/checkout", response_model=CheckoutResponse)
@@ -140,7 +142,7 @@ async def cancel_subscription(
     from fastapi import HTTPException, status
 
     subscription = await subscription_service.get_subscription(db, context.organization_id)
-    if subscription is None:
+    if subscription is None or not await subscription_service.has_paid(db, subscription.id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="There is no subscription to cancel"
         )

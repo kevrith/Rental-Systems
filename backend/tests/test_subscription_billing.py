@@ -8,12 +8,13 @@ and that failing to pay costs an account its *write* access and nothing else.
 
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.plans import PLAN_PRICES, price_for
@@ -26,6 +27,7 @@ from app.models.subscription import (
     SubscriptionStatus,
 )
 from app.services import paystack_service, subscription_service
+from app.tasks import scheduled
 from tests.conftest import Actor
 from tests.test_paystack import SECRET_KEY, _sign
 
@@ -73,9 +75,66 @@ async def _subscribed_org(db, owner: Actor, *, plan=SubscriptionPlan.STARTER) ->
         card_brand="visa",
     )
     db.add(subscription)
+    await db.flush()
+    # Every subscription that is really being paid has a paid invoice behind it.
+    db.add(
+        SubscriptionInvoice(
+            organization_id=subscription.organization_id,
+            subscription_id=subscription.id,
+            reference_code="SUB-FIRST",
+            period_start=subscription.current_period_start,
+            period_end=subscription.current_period_end,
+            amount=subscription.amount,
+            status=SubscriptionInvoiceStatus.PAID,
+        )
+    )
     await db.commit()
     await db.refresh(subscription)
     return subscription
+
+
+async def _run_the_nightly_biller(db, monkeypatch) -> None:
+    """The task's own body, against this test's session.
+
+    Rows outlive the test that made them, so a run sees other tests' saved
+    cards too. Charging is replaced so none of them can reach Paystack.
+    """
+
+    async def offline(**kwargs):
+        raise paystack_service.PaystackError("Declined")
+
+    monkeypatch.setattr(paystack_service, "charge_authorization", offline)
+    captured = []
+    monkeypatch.setattr(
+        scheduled,
+        "run_async",
+        lambda work: captured.append(work) or {"charged": 0, "failed": 0, "no_card": 0},
+    )
+    scheduled.charge_due_subscriptions.run.__wrapped__()
+    await captured[0](db)
+    await db.commit()
+
+
+async def _abandoned_checkout(owner: Actor, monkeypatch, *, plan: str = "starter") -> None:
+    """Open the Paystack page and never pay."""
+    monkeypatch.setattr(settings, "PAYSTACK_SECRET_KEY", SECRET_KEY)
+
+    async def fake_init(**kwargs) -> paystack_service.InitializeResult:
+        return paystack_service.InitializeResult(
+            reference=f"{paystack_service.SUBSCRIPTION_PREFIX}{kwargs['invoice_id']}",
+            authorization_url="https://checkout.paystack.com/abc123",
+            access_code="abc123",
+        )
+
+    monkeypatch.setattr(paystack_service, "initialize_subscription_charge", fake_init)
+    response = await owner.post("/api/v1/billing/subscription/checkout", json={"plan": plan})
+    assert response.status_code == 200, response.text
+
+
+async def _organisation(db, owner: Actor) -> Organization:
+    organization = await db.get(Organization, uuid.UUID(owner.user["organization_id"]))
+    await db.refresh(organization)
+    return organization
 
 
 # ----------------------------------------------------------------- the price list
@@ -284,7 +343,10 @@ async def test_retries_bill_one_month_not_three(owner: Actor, db, monkeypatch) -
 
     invoices = list(
         await db.scalars(
-            select(SubscriptionInvoice).where(SubscriptionInvoice.subscription_id == subscription.id)
+            select(SubscriptionInvoice).where(
+                SubscriptionInvoice.subscription_id == subscription.id,
+                SubscriptionInvoice.status != SubscriptionInvoiceStatus.PAID,
+            )
         )
     )
     assert len(invoices) == 1
@@ -370,6 +432,170 @@ async def test_a_subscription_with_no_saved_card_cannot_be_charged(owner: Actor,
 
     assert outcome == "no_card"
     assert subscription.status == SubscriptionStatus.PAST_DUE
+
+
+# ----------------------------------------------------------------- never paid
+
+
+async def test_an_abandoned_checkout_never_makes_the_account_read_only(owner: Actor, db, monkeypatch) -> None:
+    """Looking at the payment page is not owing money."""
+    await _abandoned_checkout(owner, monkeypatch)
+
+    for _ in range(subscription_service.MAX_ATTEMPTS + 1):
+        await _run_the_nightly_biller(db, monkeypatch)
+
+    assert (await _organisation(db, owner)).is_read_only is False
+
+
+async def test_an_abandoned_checkout_is_not_shown_as_a_subscription(owner: Actor, monkeypatch) -> None:
+    """Otherwise the billing page says a card could not be charged."""
+    await _abandoned_checkout(owner, monkeypatch)
+
+    response = await owner.get("/api/v1/billing/subscription")
+
+    assert response.status_code == 200
+    assert response.json() is None
+
+
+async def test_a_declined_first_payment_does_not_lock_the_account(owner: Actor, db, monkeypatch) -> None:
+    await _abandoned_checkout(owner, monkeypatch)
+    invoice = await db.scalar(
+        select(SubscriptionInvoice)
+        .options(selectinload(SubscriptionInvoice.subscription))
+        .where(SubscriptionInvoice.organization_id == uuid.UUID(owner.user["organization_id"]))
+    )
+
+    for _ in range(subscription_service.MAX_ATTEMPTS):
+        await subscription_service.mark_failed(db, invoice, "Declined")
+        await db.commit()
+
+    assert (await _organisation(db, owner)).is_read_only is False
+
+
+# ----------------------------------------------------------------- changing plan
+
+
+async def test_an_abandoned_upgrade_does_not_change_what_the_card_is_charged(
+    owner: Actor, db, monkeypatch
+) -> None:
+    """The card was saved for one price. Looking at another must not move it."""
+    subscription = await _subscribed_org(db, owner, plan=SubscriptionPlan.STARTER)
+    await _abandoned_checkout(owner, monkeypatch, plan="business")
+    await db.refresh(subscription)
+    charged: list[Decimal] = []
+
+    async def charge(**kwargs):
+        charged.append(kwargs["amount"])
+        return _ok_charge(kwargs["amount"])
+
+    monkeypatch.setattr(paystack_service, "charge_authorization", charge)
+
+    await subscription_service.charge_due_subscription(db, subscription, date.today())
+    await db.commit()
+
+    assert charged == [Decimal("2000.00")]
+    assert subscription.plan == SubscriptionPlan.STARTER
+    assert (await _organisation(db, owner)).subscription_plan == SubscriptionPlan.STARTER
+
+
+async def test_a_paid_upgrade_moves_the_plan_and_the_price(owner: Actor, db, monkeypatch) -> None:
+    subscription = await _subscribed_org(db, owner, plan=SubscriptionPlan.STARTER)
+    await _abandoned_checkout(owner, monkeypatch, plan="business")
+    invoice = await db.scalar(
+        select(SubscriptionInvoice)
+        .options(selectinload(SubscriptionInvoice.subscription))
+        .where(
+            SubscriptionInvoice.subscription_id == subscription.id,
+            SubscriptionInvoice.status == SubscriptionInvoiceStatus.PENDING,
+        )
+        .execution_options(populate_existing=True)
+    )
+
+    await subscription_service.mark_paid(db, invoice, paid_at=None)
+    await db.commit()
+
+    assert invoice.subscription.plan == SubscriptionPlan.BUSINESS
+    assert invoice.subscription.amount == Decimal("20000.00")
+    assert (await _organisation(db, owner)).subscription_plan == SubscriptionPlan.BUSINESS
+
+
+async def test_a_declined_upgrade_does_not_count_against_a_paid_up_account(
+    owner: Actor, db, monkeypatch
+) -> None:
+    subscription = await _subscribed_org(db, owner)
+    await _abandoned_checkout(owner, monkeypatch, plan="business")
+    invoice = await db.scalar(
+        select(SubscriptionInvoice)
+        .options(selectinload(SubscriptionInvoice.subscription))
+        .where(
+            SubscriptionInvoice.subscription_id == subscription.id,
+            SubscriptionInvoice.status == SubscriptionInvoiceStatus.PENDING,
+        )
+        .execution_options(populate_existing=True)
+    )
+
+    for _ in range(subscription_service.MAX_ATTEMPTS):
+        await subscription_service.mark_failed(db, invoice, "Declined")
+        await db.commit()
+
+    assert invoice.subscription.status == SubscriptionStatus.ACTIVE
+    assert (await _organisation(db, owner)).is_read_only is False
+
+
+# ----------------------------------------------------------------- cancelling
+
+
+async def _cancelled_org(db, owner: Actor, *, paid_until: date) -> Subscription:
+    subscription = await _subscribed_org(db, owner)
+    subscription.current_period_end = paid_until
+    subscription.next_billing_date = paid_until + timedelta(days=1)
+    subscription.status = SubscriptionStatus.CANCELLED
+    subscription.cancelled_at = datetime.now(UTC)
+    organization = await _organisation(db, owner)
+    organization.subscription_plan = subscription.plan
+    organization.trial_ends_at = None
+    await db.commit()
+    return subscription
+
+
+async def test_a_cancelled_subscription_ends_with_the_paid_period(owner: Actor, db, monkeypatch) -> None:
+    await _cancelled_org(db, owner, paid_until=date.today() - timedelta(days=1))
+
+    await _run_the_nightly_biller(db, monkeypatch)
+
+    assert (await _organisation(db, owner)).is_read_only is True
+
+
+async def test_a_cancelled_subscription_works_to_the_last_paid_day(owner: Actor, db, monkeypatch) -> None:
+    await _cancelled_org(db, owner, paid_until=date.today())
+
+    await _run_the_nightly_biller(db, monkeypatch)
+
+    assert (await _organisation(db, owner)).is_read_only is False
+
+
+async def test_paying_again_after_cancelling_restores_the_account(owner: Actor, db, monkeypatch) -> None:
+    subscription = await _cancelled_org(db, owner, paid_until=date.today() - timedelta(days=1))
+    await _run_the_nightly_biller(db, monkeypatch)
+    today = date.today()
+    invoice = SubscriptionInvoice(
+        organization_id=subscription.organization_id,
+        subscription_id=subscription.id,
+        reference_code="SUB-AGAIN",
+        period_start=today,
+        period_end=today + timedelta(days=29),
+        amount=subscription.amount,
+        status=SubscriptionInvoiceStatus.PENDING,
+    )
+    invoice.subscription = subscription
+    db.add(invoice)
+
+    await subscription_service.mark_paid(db, invoice, paid_at=None)
+    await db.commit()
+
+    assert subscription.status == SubscriptionStatus.ACTIVE
+    assert subscription.cancelled_at is None
+    assert (await _organisation(db, owner)).is_read_only is False
 
 
 # ----------------------------------------------------------------- scheduling

@@ -664,23 +664,27 @@ def charge_due_subscriptions() -> dict[str, int]:
     still due, so it is picked up again by the next run until it either clears
     or exhausts its grace window and lapses to read-only.
 
-    CANCELLED and LAPSED subscriptions are skipped — one has been stopped
-    deliberately and the other has already run out of retries.
+    A CANCELLED subscription is never charged again; once its last paid day has
+    passed the account drops to read-only. LAPSED ones have already run out of
+    retries, and one that never took a payment owes nothing.
     """
-    from app.models.subscription import Subscription, SubscriptionStatus
     from app.services import subscription_service
 
     async def work(db: AsyncSession) -> dict[str, int]:
         today = date.today()
-        outcomes = {"charged": 0, "failed": 0, "no_card": 0}
+        outcomes = {"charged": 0, "failed": 0, "no_card": 0, "ended": 0}
 
-        subscriptions = await db.scalars(
-            select(Subscription).where(
-                Subscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE]),
-                Subscription.next_billing_date <= today,
-            )
-        )
-        for subscription in subscriptions:
+        for subscription in await subscription_service.cancelled_and_run_out(db, today):
+            try:
+                await subscription_service.end_cancelled(db, subscription)
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                logger.exception("Could not end subscription for org %s", subscription.organization_id)
+                continue
+            outcomes["ended"] += 1
+
+        for subscription in await subscription_service.due_for_renewal(db, today):
             try:
                 outcome = await subscription_service.charge_due_subscription(db, subscription, today)
                 await db.commit()
@@ -695,10 +699,11 @@ def charge_due_subscriptions() -> dict[str, int]:
 
     outcomes = run_async(work)
     logger.info(
-        "Subscription billing: %s charged, %s failed, %s without a card",
+        "Subscription billing: %s charged, %s failed, %s without a card, %s ended",
         outcomes["charged"],
         outcomes["failed"],
         outcomes["no_card"],
+        outcomes.get("ended", 0),
     )
     return outcomes
 

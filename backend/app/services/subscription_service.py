@@ -76,11 +76,82 @@ async def get_subscription(db: AsyncSession, organization_id: uuid.UUID) -> Subs
     return await db.scalar(select(Subscription).where(Subscription.organization_id == organization_id))
 
 
+async def has_paid(db: AsyncSession, subscription_id: uuid.UUID) -> bool:
+    """Whether any money has ever arrived for this subscription.
+
+    The row is created when checkout opens, so until the first payment it means
+    only that someone looked at the payment page: it owes nothing.
+    """
+    found = await db.scalar(
+        select(SubscriptionInvoice.id)
+        .where(
+            SubscriptionInvoice.subscription_id == subscription_id,
+            SubscriptionInvoice.status == SubscriptionInvoiceStatus.PAID,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
+def _has_a_payment():
+    return (
+        select(SubscriptionInvoice.id)
+        .where(
+            SubscriptionInvoice.subscription_id == Subscription.id,
+            SubscriptionInvoice.status == SubscriptionInvoiceStatus.PAID,
+        )
+        .exists()
+    )
+
+
+async def due_for_renewal(db: AsyncSession, today: date) -> list[Subscription]:
+    rows = await db.scalars(
+        select(Subscription).where(
+            Subscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE]),
+            Subscription.next_billing_date <= today,
+            _has_a_payment(),
+        )
+    )
+    return list(rows)
+
+
+async def cancelled_and_run_out(db: AsyncSession, today: date) -> list[Subscription]:
+    """Cancelled subscriptions whose last paid day has passed and still write."""
+    rows = await db.scalars(
+        select(Subscription)
+        .join(Organization, Organization.id == Subscription.organization_id)
+        .where(
+            Subscription.status == SubscriptionStatus.CANCELLED,
+            Subscription.current_period_end < today,
+            Organization.subscription_lapsed_at.is_(None),
+            _has_a_payment(),
+        )
+    )
+    return list(rows)
+
+
+async def end_cancelled(db: AsyncSession, subscription: Subscription) -> None:
+    """The paid period of a cancelled subscription is over."""
+    await _lock_account(db, subscription)
+    audit_service.record(
+        db,
+        organization_id=subscription.organization_id,
+        action="subscription.ended",
+        entity_type="subscription",
+        entity_id=subscription.id,
+        summary=f"Cancelled subscription ran out on {subscription.current_period_end}",
+    )
+
+
 async def _next_invoice(
     db: AsyncSession,
     subscription: Subscription,
     period_start: date,
     period_end: date,
+    *,
+    amount: Decimal,
+    plan: SubscriptionPlan | None = None,
+    interval: BillingInterval | None = None,
 ) -> SubscriptionInvoice:
     code = await reference_service.generate_reference(
         db, SubscriptionInvoice, subscription.organization_id, "SUB"
@@ -91,7 +162,9 @@ async def _next_invoice(
         reference_code=code,
         period_start=period_start,
         period_end=period_end,
-        amount=subscription.amount,
+        amount=amount,
+        plan=plan,
+        interval=interval,
         status=SubscriptionInvoiceStatus.PENDING,
     )
     db.add(invoice)
@@ -151,13 +224,12 @@ async def start_checkout(
         )
         db.add(subscription)
         await db.flush()
-    else:
-        # A plan change takes effect when this charge succeeds, not before.
-        subscription.plan = plan
-        subscription.interval = interval
-        subscription.amount = amount
 
-    invoice = await _next_invoice(db, subscription, today, period_end)
+    # An existing subscription is left alone: the choice travels on the invoice
+    # and takes effect when this charge succeeds, not before.
+    invoice = await _next_invoice(
+        db, subscription, today, period_end, amount=amount, plan=plan, interval=interval
+    )
 
     try:
         result = await paystack_service.initialize_subscription_charge(
@@ -245,7 +317,12 @@ async def mark_paid(
             subscription.card_last4 = saved["last4"] or None
             subscription.card_brand = saved["brand"] or None
 
+    if invoice.plan is not None and invoice.interval is not None:
+        subscription.plan = invoice.plan
+        subscription.interval = invoice.interval
+        subscription.amount = invoice.amount
     subscription.status = SubscriptionStatus.ACTIVE
+    subscription.cancelled_at = None
     subscription.failed_attempts = 0
     subscription.grace_ends_at = None
     subscription.current_period_start = invoice.period_start
@@ -280,6 +357,19 @@ async def mark_failed(db: AsyncSession, invoice: SubscriptionInvoice, reason: st
     invoice.status = SubscriptionInvoiceStatus.FAILED
     invoice.failure_reason = reason[:500]
     invoice.attempts += 1
+
+    # A declined checkout is a sale that did not happen. Only a renewal of
+    # something already being paid for can fall into arrears.
+    if invoice.plan is not None or not await has_paid(db, subscription.id):
+        audit_service.record(
+            db,
+            organization_id=subscription.organization_id,
+            action="subscription.charge_failed",
+            entity_type="subscription_invoice",
+            entity_id=invoice.id,
+            summary=f"Payment for {invoice.reference_code} failed: {reason[:200]}",
+        )
+        return
 
     subscription.failed_attempts += 1
     if subscription.grace_ends_at is None:
@@ -321,10 +411,12 @@ async def charge_due_subscription(db: AsyncSession, subscription: Subscription, 
             SubscriptionInvoice.subscription_id == subscription.id,
             SubscriptionInvoice.period_start == period_start,
             SubscriptionInvoice.status != SubscriptionInvoiceStatus.PAID,
+            # Never an unfinished checkout, which may be for another price.
+            SubscriptionInvoice.plan.is_(None),
         )
     )
     if invoice is None:
-        invoice = await _next_invoice(db, subscription, period_start, period_end)
+        invoice = await _next_invoice(db, subscription, period_start, period_end, amount=subscription.amount)
     invoice.subscription = subscription
 
     # A fresh reference per attempt: Paystack rejects a reused one, and a retry

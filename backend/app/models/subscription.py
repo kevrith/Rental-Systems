@@ -106,6 +106,16 @@ class SubscriptionInvoice(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, B
     period_end: Mapped[date] = mapped_column(Date, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
+    # Set on a checkout: what the customer chose, applied to the subscription
+    # only once this invoice is paid. Null on a renewal, which charges the
+    # subscription as it already stands.
+    plan: Mapped[SubscriptionPlan | None] = mapped_column(
+        Enum(SubscriptionPlan, name="subscription_plan"), nullable=True
+    )
+    interval: Mapped[BillingInterval | None] = mapped_column(
+        Enum(BillingInterval, name="billing_interval"), nullable=True
+    )
+
     status: Mapped[SubscriptionInvoiceStatus] = mapped_column(
         Enum(SubscriptionInvoiceStatus, name="subscription_invoice_status"),
         default=SubscriptionInvoiceStatus.PENDING,
