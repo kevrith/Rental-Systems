@@ -593,7 +593,7 @@ async def complete_login_with_webauthn(
     if not user or not user.is_active or user.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
 
-    await webauthn_service.verify_login_assertion(db, challenge_token, credential)
+    await webauthn_service.verify_login_assertion(db, challenge_token, credential, user)
     await otp_service.consume_login_challenge(challenge_token)
 
     return await _finalize_login(

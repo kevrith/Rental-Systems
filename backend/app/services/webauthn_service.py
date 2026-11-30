@@ -176,8 +176,10 @@ async def authentication_options_for_login(
     return webauthn.options_to_json(options)
 
 
-async def verify_login_assertion(db: AsyncSession, login_challenge_token: str, credential: dict) -> None:
-    """Verify a login assertion against whichever credential id it claims to be.
+async def verify_login_assertion(
+    db: AsyncSession, login_challenge_token: str, credential: dict, user: User
+) -> None:
+    """Verify a login assertion against one of `user`'s own credentials.
 
     Raises on any failure — there is no partial success. On success, updates
     the credential's sign counter and last-used timestamp in place.
@@ -194,7 +196,9 @@ async def verify_login_assertion(db: AsyncSession, login_challenge_token: str, c
         if raw_id
         else None
     )
-    if record is None:
+    # The assertion names its own credential, so ownership has to be checked
+    # here: `allowCredentials` in the options only guides an honest browser.
+    if record is None or record.user_id != user.id:
         await redis_client.delete(_login_challenge_key(login_challenge_token))
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Passkey not recognised")
 

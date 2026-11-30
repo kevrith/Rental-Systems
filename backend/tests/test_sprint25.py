@@ -5,23 +5,18 @@ erasure workflow (US-106), co-tenant support (US-107), WebAuthn/passkey login
 (US-108), and the caretaker visitor log (US-109).
 
 WebAuthn is exercised with a real, from-scratch software authenticator
-(`SoftAuthenticator` below) rather than mocked at the verification layer — it
+(`tests.webauthn_helpers.SoftAuthenticator`) rather than mocked at the verification layer — it
 builds a genuine COSE public key, a spec-shaped `authenticatorData` structure,
 and a real ECDSA signature over the assertion, so the tests prove the actual
 cryptographic round trip works, not just that the code path was called.
 """
 
-import base64
-import hashlib
 import json
 import secrets
 import uuid
 from datetime import date, timedelta
 
-import cbor2
 import pytest
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
 from httpx import AsyncClient
 from sqlalchemy import select
 
@@ -37,81 +32,7 @@ from tests.conftest import Actor, fresh_password, unique_phone
 from tests.test_operations import upload_photo
 from tests.test_portfolio import make_property, make_unit
 from tests.test_tenancy import make_tenancy, make_tenant
-
-
-def _b64url(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-class SoftAuthenticator:
-    """A minimal WebAuthn authenticator: one ES256 keypair, attestation format
-    "none". Enough to drive a real registration and authentication ceremony
-    against `webauthn_service` without a browser."""
-
-    def __init__(self) -> None:
-        self.private_key = ec.generate_private_key(ec.SECP256R1())
-        self.credential_id = secrets.token_bytes(32)
-        self.sign_count = 0
-
-    def _cose_public_key(self) -> bytes:
-        numbers = self.private_key.public_key().public_numbers()
-        return cbor2.dumps(
-            {
-                1: 2,  # kty: EC2
-                3: -7,  # alg: ES256
-                -1: 1,  # crv: P-256
-                -2: numbers.x.to_bytes(32, "big"),
-                -3: numbers.y.to_bytes(32, "big"),
-            }
-        )
-
-    def create(self, *, challenge_b64url: str, rp_id: str, origin: str) -> dict:
-        client_data = json.dumps(
-            {"type": "webauthn.create", "challenge": challenge_b64url, "origin": origin}
-        ).encode()
-        rp_id_hash = hashlib.sha256(rp_id.encode()).digest()
-        flags = 0b01000001  # UP + AT
-        auth_data = (
-            rp_id_hash
-            + bytes([flags])
-            + self.sign_count.to_bytes(4, "big")
-            + b"\x00" * 16  # aaguid
-            + len(self.credential_id).to_bytes(2, "big")
-            + self.credential_id
-            + self._cose_public_key()
-        )
-        attestation_object = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth_data})
-        return {
-            "id": _b64url(self.credential_id),
-            "rawId": _b64url(self.credential_id),
-            "type": "public-key",
-            "response": {
-                "clientDataJSON": _b64url(client_data),
-                "attestationObject": _b64url(attestation_object),
-            },
-        }
-
-    def get(self, *, challenge_b64url: str, rp_id: str, origin: str) -> dict:
-        self.sign_count += 1
-        client_data = json.dumps(
-            {"type": "webauthn.get", "challenge": challenge_b64url, "origin": origin}
-        ).encode()
-        rp_id_hash = hashlib.sha256(rp_id.encode()).digest()
-        auth_data = rp_id_hash + bytes([0b00000001]) + self.sign_count.to_bytes(4, "big")
-        client_data_hash = hashlib.sha256(client_data).digest()
-        signature = self.private_key.sign(auth_data + client_data_hash, ec.ECDSA(hashes.SHA256()))
-        return {
-            "id": _b64url(self.credential_id),
-            "rawId": _b64url(self.credential_id),
-            "type": "public-key",
-            "response": {
-                "clientDataJSON": _b64url(client_data),
-                "authenticatorData": _b64url(auth_data),
-                "signature": _b64url(signature),
-                "userHandle": None,
-            },
-        }
-
+from tests.webauthn_helpers import SoftAuthenticator, _b64url
 
 # ------------------------------------------------------------------ virus scanning
 
