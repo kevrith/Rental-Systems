@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 
+import { AppNotices } from '@/components/AppNotices'
 import { queryClient } from '@/lib/query-client'
 
 import App from './App.tsx'
@@ -13,6 +14,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <App />
+        <AppNotices />
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,
