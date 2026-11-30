@@ -14,6 +14,7 @@ export function HomeRedirect() {
 
   if (!user) return <PageLoader />
 
+  if (user.is_platform_staff) return <Navigate to="/internal" replace />
   if (user.role === 'tenant') return <Navigate to="/portal" replace />
   if (user.role === 'caretaker') return <Navigate to="/today" replace />
   // A portal owner is read-only on their own properties — the staff dashboard

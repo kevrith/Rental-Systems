@@ -86,6 +86,12 @@ export function ProtectedRoute({
 
   const current = profile.data ?? user
 
+  // Staff have their own area. Every route with `allowRoles` belongs to a
+  // customer or a tenant, so none of them is theirs.
+  if (allowRoles && current?.is_platform_staff) {
+    return <Navigate to="/internal" replace />
+  }
+
   if (allowRoles && current && !allowRoles.includes(current.role)) {
     // Tenants get their own shell; staff should never land in it, and vice versa.
     return <Navigate to={current.role === 'tenant' ? '/portal' : '/dashboard'} replace />

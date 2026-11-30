@@ -14,12 +14,10 @@ import {
   CreditCard,
   Eye,
   FileBarChart,
-  FileEdit,
   FileSignature,
   FileText,
   Gauge,
   Gift,
-  HeartPulse,
   HelpCircle,
   Layers,
   LayoutDashboard,
@@ -309,17 +307,6 @@ const NAV_SECTIONS: { heading: string; items: NavItem[] }[] = [
   },
 ]
 
-// RentFlow's own team, not a tenant role — shown only to `is_platform_staff`
-// accounts, filtered separately from the permission/mode/role checks above.
-const STAFF_ONLY_SECTION: { heading: string; items: NavItem[] } = {
-  heading: 'RentFlow staff',
-  items: [
-    { to: '/internal', label: 'Admin dashboard', icon: <ShieldAlert className="h-4 w-4" /> },
-    { to: '/internal/health', label: 'Customer health', icon: <HeartPulse className="h-4 w-4" /> },
-    { to: '/internal/content', label: 'Content', icon: <FileEdit className="h-4 w-4" /> },
-  ],
-}
-
 export function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -370,8 +357,7 @@ export function AppShell() {
   // every operational screen belongs to the agency, not to them.
   const isPortalOwner = user?.role === 'owner_portal_user'
 
-  const visibleSections = [...NAV_SECTIONS, ...(user?.is_platform_staff ? [STAFF_ONLY_SECTION] : [])]
-    .map((section) => ({
+  const visibleSections = NAV_SECTIONS.map((section) => ({
       ...section,
       items: section.items.filter((item) => {
         if (item.permission && !user?.permissions?.includes(item.permission)) return false

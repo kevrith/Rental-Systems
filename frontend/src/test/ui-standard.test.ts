@@ -44,6 +44,9 @@ const CONVERTED = [
   '../features/portal/PortalShell.tsx',
   '../features/portal/PortalHomePage.tsx',
   '../features/portal/PortalPages.tsx',
+  '../components/layout/AdminShell.tsx',
+  '../features/internal/AdminPage.tsx',
+  '../features/internal/AdminAccountPage.tsx',
 ]
 
 describe('readable text', () => {

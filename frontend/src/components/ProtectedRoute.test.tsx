@@ -160,3 +160,40 @@ describe('when signed in', () => {
     expect(await screen.findByText('Sign in')).toBeInTheDocument()
   })
 })
+
+describe('platform staff stay in the admin area', () => {
+  const platformStaff = { ...staff, role: 'system_admin', is_platform_staff: true }
+
+  function renderCustomerScreen(allowRoles: string[]) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/guarded']}>
+          <Routes>
+            <Route element={<ProtectedRoute allowRoles={allowRoles} />}>
+              <Route path="/guarded" element={<div>Guarded page</div>} />
+            </Route>
+            <Route path="/internal" element={<div>Admin home</div>} />
+            <Route path="/portal" element={<div>Tenant portal</div>} />
+            <Route path="/dashboard" element={<div>Dashboard</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  beforeEach(() => {
+    useAuthStore.getState().setSession({ accessToken: liveToken, refreshToken: 'r', user: platformStaff })
+    profileReturns(platformStaff)
+  })
+
+  it.each([
+    ['a landlord screen', ['owner', 'system_admin']],
+    ['a tenant screen', ['tenant']],
+  ])('redirects away from %s', async (_label, allowRoles) => {
+    renderCustomerScreen(allowRoles)
+
+    expect(await screen.findByText('Admin home')).toBeInTheDocument()
+    expect(screen.queryByText('Guarded page')).not.toBeInTheDocument()
+  })
+})

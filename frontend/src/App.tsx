@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
+import { AdminShell } from '@/components/layout/AdminShell'
 import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/components/ProtectedRoute'
 import { AcceptInvitePage, PortalSetupPage } from '@/features/auth/AcceptInvitePage'
@@ -75,8 +76,32 @@ const AssetDetailPage = lazy(() =>
 const CompliancePage = lazy(() =>
   import('@/features/facilities/CompliancePage').then((m) => ({ default: m.CompliancePage })),
 )
-const SuperAdminDashboard = lazy(() =>
-  import('@/features/internal/SuperAdminDashboard').then((m) => ({ default: m.SuperAdminDashboard })),
+const AdminAccountPage = lazy(() =>
+  import('@/features/internal/AdminAccountPage').then((m) => ({ default: m.AdminAccountPage })),
+)
+const AdminPage = lazy(() =>
+  import('@/features/internal/AdminPage').then((m) => ({ default: m.AdminPage })),
+)
+const OverviewTab = lazy(() =>
+  import('@/features/internal/tabs/OverviewTab').then((m) => ({ default: m.OverviewTab })),
+)
+const OrganizationsTab = lazy(() =>
+  import('@/features/internal/tabs/OrganizationsTab').then((m) => ({ default: m.OrganizationsTab })),
+)
+const UsersTab = lazy(() =>
+  import('@/features/internal/tabs/UsersTab').then((m) => ({ default: m.UsersTab })),
+)
+const BroadcastTab = lazy(() =>
+  import('@/features/internal/tabs/BroadcastTab').then((m) => ({ default: m.BroadcastTab })),
+)
+const BreachRegisterTab = lazy(() =>
+  import('@/features/internal/tabs/BreachRegisterTab').then((m) => ({ default: m.BreachRegisterTab })),
+)
+const AuditLogTab = lazy(() =>
+  import('@/features/internal/tabs/AuditLogTab').then((m) => ({ default: m.AuditLogTab })),
+)
+const TaskRunnerTab = lazy(() =>
+  import('@/features/internal/tabs/TaskRunnerTab').then((m) => ({ default: m.TaskRunnerTab })),
 )
 const CustomerHealthPage = lazy(() =>
   import('@/features/success/CustomerHealthPage').then((m) => ({ default: m.CustomerHealthPage })),
@@ -407,6 +432,72 @@ function App() {
           </Route>
         </Route>
 
+        {/* RentFlow's own team: their own layout, none of the landlord's */}
+        <Route element={<ProtectedRoute requirePlatformStaff />}>
+          <Route element={<AdminShell />}>
+            <Route
+              path="/internal"
+              element={
+                <AdminPage title="Overview" description="Platform-wide figures">
+                  <OverviewTab />
+                </AdminPage>
+              }
+            />
+            <Route
+              path="/internal/organizations"
+              element={
+                <AdminPage title="Organisations" description="All accounts, plans and health">
+                  <OrganizationsTab />
+                </AdminPage>
+              }
+            />
+            <Route
+              path="/internal/users"
+              element={
+                <AdminPage title="Users" description="Every account on the platform">
+                  <UsersTab />
+                </AdminPage>
+              }
+            />
+            <Route
+              path="/internal/broadcast"
+              element={
+                <AdminPage title="Broadcast" description="Announcements to all customers">
+                  <BroadcastTab />
+                </AdminPage>
+              }
+            />
+            <Route
+              path="/internal/breaches"
+              element={
+                <AdminPage title="Breach register" description="Kenya DPA incident log">
+                  <BreachRegisterTab />
+                </AdminPage>
+              }
+            />
+            <Route
+              path="/internal/audit"
+              element={
+                <AdminPage title="Audit log" description="Chain integrity and export">
+                  <AuditLogTab />
+                </AdminPage>
+              }
+            />
+            <Route
+              path="/internal/tasks"
+              element={
+                <AdminPage title="Task runner" description="Scheduled jobs and run history">
+                  <TaskRunnerTab />
+                </AdminPage>
+              }
+            />
+            <Route path="/internal/health" element={<CustomerHealthPage />} />
+            <Route path="/internal/content" element={<InternalContentPage />} />
+            <Route path="/internal/account" element={<AdminAccountPage />} />
+            <Route path="/internal/notifications" element={<NotificationsPage />} />
+          </Route>
+        </Route>
+
         {/* Staff app */}
         <Route element={<ProtectedRoute allowRoles={STAFF_ROLES} />}>
           <Route element={<AppShell />}>
@@ -516,12 +607,6 @@ function App() {
             {/* Sprint 20 — customer success */}
             <Route path="/referrals" element={<ReferralPage />} />
             <Route path="/feedback" element={<FeatureBoardPage />} />
-            <Route element={<ProtectedRoute requirePlatformStaff />}>
-              <Route path="/internal" element={<SuperAdminDashboard />} />
-              <Route path="/internal/health" element={<CustomerHealthPage />} />
-              <Route path="/internal/content" element={<InternalContentPage />} />
-            </Route>
-
             <Route path="/settings" element={<SettingsLayout />}>
               <Route index element={<Navigate to="/settings/profile" replace />} />
               <Route path="profile" element={<ProfileSettings />} />
