@@ -245,6 +245,178 @@ def send_lease_expiry_alerts() -> dict[str, int]:
     return {"sent": sent}
 
 
+# How far ahead each kind of payer is warned.
+CARD_NOTICE_DAYS = 3
+PAY_BY_HAND_REMINDER_DAYS = (7, 3, 1)
+
+
+def _really_delivered(rows: list) -> bool:
+    """Whether a message reached someone.
+
+    A provider with no key logs to the console and reports success, so only a
+    configured channel counts as having told anybody anything.
+    """
+    configured = {
+        NotificationChannel.EMAIL: bool(settings.RESEND_API_KEY),
+        NotificationChannel.SMS: bool(settings.AFRICAS_TALKING_USERNAME and settings.AFRICAS_TALKING_API_KEY),
+        NotificationChannel.WHATSAPP: bool(settings.WHATSAPP_API_TOKEN and settings.WHATSAPP_PHONE_NUMBER_ID),
+    }
+    arrived = (DeliveryStatus.QUEUED, DeliveryStatus.SENT, DeliveryStatus.DELIVERED)
+    return any(row.status in arrived and configured.get(row.channel, False) for row in rows)
+
+
+async def _tell_owners(db: AsyncSession, organization: Organization, title: str, body: str) -> bool:
+    owners = await db.scalars(
+        select(User).where(
+            User.organization_id == organization.id,
+            User.role.in_([UserRole.OWNER, UserRole.AGENCY_ADMIN]),
+            User.is_active.is_(True),
+        )
+    )
+    told = False
+    for owner in owners:
+        rows = await notification_service.send(
+            db,
+            recipient=notification_service.Recipient.for_user(owner),
+            notification_type=NotificationType.ACCOUNT,
+            title=title,
+            body=body,
+            channels=[
+                NotificationChannel.EMAIL,
+                NotificationChannel.WHATSAPP,
+                NotificationChannel.SMS,
+                NotificationChannel.IN_APP,
+            ],
+            organization_id=organization.id,
+        )
+        told = _really_delivered(rows) or told
+    return told
+
+
+@celery_app.task(name="rentflow.recheck_checkouts")
+@monitored("rentflow.recheck_checkouts")
+def recheck_checkouts() -> dict[str, int]:
+    """Ask Paystack again about recent charges we never heard back on."""
+    from app.models.subscription import SubscriptionInvoice, SubscriptionInvoiceStatus
+    from app.services import subscription_service
+
+    async def work(db: AsyncSession) -> dict[str, int]:
+        references = list(
+            await db.scalars(
+                select(SubscriptionInvoice.paystack_reference).where(
+                    SubscriptionInvoice.status == SubscriptionInvoiceStatus.PENDING,
+                    SubscriptionInvoice.paystack_reference.is_not(None),
+                    SubscriptionInvoice.created_at >= datetime.now(UTC) - timedelta(days=3),
+                )
+            )
+        )
+        outcomes = {"checked": 0, "paid": 0}
+        for reference in references:
+            if reference is None:
+                continue
+            try:
+                outcome = await subscription_service.confirm_charge(db, reference)
+            except Exception:
+                await db.rollback()
+                logger.exception("Could not re-check subscription charge %s", reference)
+                continue
+            outcomes["checked"] += 1
+            outcomes["paid"] += outcome == subscription_service.Outcome.PAID
+        return outcomes
+
+    outcomes = run_async(work)
+    logger.info("Re-checked charges: %s", outcomes)
+    return outcomes
+
+
+@celery_app.task(name="rentflow.send_payment_notices")
+@monitored("rentflow.send_payment_notices")
+def send_payment_notices() -> dict[str, int]:
+    """Say what a card will be charged, and remind those who pay by hand."""
+    from app.core.plans import quote
+    from app.models.subscription import BillingInterval, Subscription, SubscriptionStatus
+    from app.services import unit_count_service
+
+    async def work(db: AsyncSession) -> int:
+        today = today_nairobi()
+        link = f"{settings.FRONTEND_URL}/settings/billing"
+        sent = 0
+
+        due_cards = await db.execute(
+            select(Subscription, Organization)
+            .join(Organization, Organization.id == Subscription.organization_id)
+            .where(
+                Subscription.status == SubscriptionStatus.ACTIVE,
+                Subscription.paystack_authorization_code.is_not(None),
+                Subscription.next_billing_date > today,
+                Subscription.next_billing_date <= today + timedelta(days=CARD_NOTICE_DAYS),
+                Organization.access_source != AccessSource.GIFT,
+                Organization.is_active.is_(True),
+            )
+        )
+        for subscription, organization in due_cards.all():
+            if subscription.renewal_noticed_for == subscription.next_billing_date:
+                continue
+            units = await unit_count_service.billable_units(db, organization.id)
+            price = quote(
+                subscription.plan,
+                annual=subscription.interval == BillingInterval.ANNUAL,
+                units=units,
+            )
+            amount = subscription.amount + price.extra_cost
+            extras = (
+                f", including {format_kes(price.extra_cost)} for {price.extra_units} unit(s)"
+                f" over the {price.included} in your plan"
+                if price.extra_units
+                else ""
+            )
+            body = (
+                f"RentFlow will charge your card {format_kes(amount)} for {organization.name} on "
+                f"{subscription.next_billing_date.strftime('%d %b %Y')}{extras}. Details: {link}"
+            )
+            if await _tell_owners(db, organization, "Your RentFlow renewal", body):
+                subscription.renewal_noticed_for = subscription.next_billing_date
+                sent += 1
+
+        card_renews = (
+            select(Subscription.id)
+            .where(
+                Subscription.organization_id == Organization.id,
+                Subscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE]),
+                Subscription.paystack_authorization_code.is_not(None),
+            )
+            .exists()
+        )
+        by_hand = await db.scalars(
+            select(Organization).where(
+                Organization.access_source == AccessSource.PAYMENT,
+                # A cancelled subscription has no grace and asked to stop.
+                Organization.access_grace_days > 0,
+                Organization.access_until.in_(
+                    [today + timedelta(days=days) for days in PAY_BY_HAND_REMINDER_DAYS]
+                ),
+                Organization.is_active.is_(True),
+                ~card_renews,
+            )
+        )
+        for organization in by_hand:
+            if organization.access_until is None:
+                continue
+            body = (
+                f"{organization.name}'s RentFlow payment is due on "
+                f"{organization.access_until.strftime('%d %b %Y')}. Pay by M-PESA or card: {link}"
+            )
+            if await _tell_owners(db, organization, "Your RentFlow payment is due", body):
+                sent += 1
+
+        await db.commit()
+        return sent
+
+    sent = run_async(work)
+    logger.info("Sent %s payment notice(s)", sent)
+    return {"sent": sent}
+
+
 @celery_app.task(name="rentflow.send_trial_reminders")
 @monitored("rentflow.send_trial_reminders")
 def send_trial_reminders() -> dict[str, int]:

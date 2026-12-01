@@ -114,6 +114,17 @@ celery_app.conf.update(
         # Renew subscriptions due today, and retry the ones still in dunning.
         # Just after midnight: until it has run, a card payer whose renewal is
         # due today reads as overdue.
+        # Charges and checkouts we never heard back on.
+        "recheck-checkouts": {
+            "task": "rentflow.recheck_checkouts",
+            "schedule": crontab(hour=0, minute=35),
+        },
+        # In the working day: the card amount ahead of renewal, and reminders
+        # for those who pay by hand.
+        "send-payment-notices": {
+            "task": "rentflow.send_payment_notices",
+            "schedule": crontab(hour=9, minute=10),
+        },
         "charge-due-subscriptions": {
             "task": "rentflow.charge_due_subscriptions",
             "schedule": crontab(hour=0, minute=5),
