@@ -1187,6 +1187,10 @@ export const internalApi = {
   organizationHealthHistory: (organizationId: string) =>
     get<OrganizationHealthScorePoint[]>(`/internal/organizations/${organizationId}/health-history`),
   acknowledgeAlert: (id: string) => post<void>(`/internal/alerts/${id}/acknowledge`),
+  giveGift: (organizationId: string, body: { duration: 'year' | 'forever'; reason: string }) =>
+    post<void>(`/internal/organizations/${organizationId}/gift`, body),
+  endGift: (organizationId: string, body: { reason: string }) =>
+    post<void>(`/internal/organizations/${organizationId}/gift/end`, body),
   updateOrganizationPlan: (organizationId: string, plan: string) =>
     patch<{ organization_id: string; plan: string }>(`/internal/organizations/${organizationId}/plan`, {
       plan,

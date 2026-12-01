@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   CreditCard,
+  Gift,
   Plus,
   Search,
 } from 'lucide-react'
@@ -40,8 +41,10 @@ import {
   Textarea,
   Th,
 } from '@/components/ui'
+import { accessLabel, hasRunningGift } from '@/lib/access'
 import { errorMessage, humanize, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
+import { GiftDialog } from './GiftDialog'
 import { OrgDetailDrawer } from './OrgDetailDrawer'
 
 const PLAN_TONE: Record<string, 'neutral' | 'info' | 'brand' | 'success' | 'warn' | 'danger'> = {
@@ -52,7 +55,7 @@ const PLAN_TONE: Record<string, 'neutral' | 'info' | 'brand' | 'success' | 'warn
   business: 'success',
 }
 
-const PLAN_OPTIONS = ['free', 'starter', 'professional', 'business']
+const PLAN_OPTIONS = ['starter', 'professional', 'business']
 
 export function OrganizationsTab() {
   const [search, setSearch] = useState('')
@@ -61,6 +64,7 @@ export function OrganizationsTab() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [suspendTarget, setSuspendTarget] = useState<OrgDetail | null>(null)
   const [planTarget, setPlanTarget] = useState<OrgDetail | null>(null)
+  const [giftTarget, setGiftTarget] = useState<OrgDetail | null>(null)
   const [drillTarget, setDrillTarget] = useState<OrgDetail | null>(null)
   const [drillTab, setDrillTab] = useState<'units' | 'tenants' | 'payments' | 'demo'>('units')
   const [creating, setCreating] = useState(false)
@@ -182,9 +186,13 @@ export function OrganizationsTab() {
                         <Badge tone={PLAN_TONE[row.subscription_plan] ?? 'neutral'}>
                           {row.subscription_plan}
                         </Badge>
-                        {row.is_trial_expired && (
-                          <Badge tone="danger" className="ml-1">expired</Badge>
-                        )}
+                        <p
+                          className={`mt-0.5 whitespace-nowrap text-xs ${
+                            row.access_state === 'read_only' ? 'text-danger-600' : 'text-slate-500'
+                          }`}
+                        >
+                          {accessLabel(row)}
+                        </p>
                       </Td>
                       <Td>
                         <span className="text-sm text-slate-600 dark:text-slate-400">
@@ -225,6 +233,14 @@ export function OrganizationsTab() {
                           <Button
                             size="sm"
                             variant="ghost"
+                            icon={<Gift className="h-3.5 w-3.5" />}
+                            onClick={() => setGiftTarget(row)}
+                          >
+                            {hasRunningGift(row) ? 'End gift' : 'Gift'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
                             icon={<CreditCard className="h-3.5 w-3.5" />}
                             onClick={() => setPlanTarget(row)}
                           >
@@ -252,10 +268,7 @@ export function OrganizationsTab() {
                               </p>
                               <Detail label="ID" value={row.id} mono />
                               <Detail label="Phone" value={row.owner_phone ?? '—'} />
-                              <Detail
-                                label="Trial ends"
-                                value={row.trial_ends_at ? shortDate(row.trial_ends_at) : '—'}
-                              />
+                              <Detail label="Access" value={accessLabel(row)} />
                               {row.suspended_at && (
                                 <Detail label="Suspended" value={shortDate(row.suspended_at)} />
                               )}
@@ -315,6 +328,7 @@ export function OrganizationsTab() {
       {suspendTarget && (
         <SuspendDialog org={suspendTarget} onClose={() => setSuspendTarget(null)} />
       )}
+      {giftTarget && <GiftDialog org={giftTarget} onClose={() => setGiftTarget(null)} />}
       {planTarget && (
         <PlanDialog org={planTarget} onClose={() => setPlanTarget(null)} />
       )}

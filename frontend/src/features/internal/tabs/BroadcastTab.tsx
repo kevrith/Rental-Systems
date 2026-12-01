@@ -15,7 +15,7 @@ import {
 } from '@/components/ui'
 import { errorMessage } from '@/lib/format'
 
-const PLAN_OPTIONS = ['', 'trial', 'free', 'starter', 'professional', 'business']
+const PLAN_OPTIONS = ['', 'trial', 'starter', 'professional', 'business']
 const CHANNEL_OPTIONS = ['email', 'sms', 'in_app']
 
 export function BroadcastTab() {

@@ -2258,7 +2258,13 @@ export interface PlatformStats {
   mode_breakdown: Record<string, number>
 }
 
+export type AccessState = 'trial' | 'paid' | 'gift' | 'grace' | 'read_only'
+export type AccessSource = 'trial' | 'payment' | 'gift'
+
 export interface OrgDetail {
+  access_state: AccessState
+  access_source: AccessSource
+  access_until: string | null
   id: string
   name: string
   subscription_plan: string
