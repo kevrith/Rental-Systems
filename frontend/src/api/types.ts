@@ -2265,6 +2265,7 @@ export interface OrgDetail {
   access_state: AccessState
   access_source: AccessSource
   access_until: string | null
+  is_staff_organization: boolean
   id: string
   name: string
   subscription_plan: string

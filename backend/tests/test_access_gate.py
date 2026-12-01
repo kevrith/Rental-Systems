@@ -3,7 +3,7 @@
 Reading is never affected: a read-only account keeps every record visible.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -54,7 +54,7 @@ async def test_three_failed_renewals_stop_the_retries_but_not_writing_before_gra
     monkeypatch.setattr(paystack_service, "charge_authorization", declined)
 
     for _ in range(subscription_service.MAX_ATTEMPTS):
-        await subscription_service.charge_due_subscription(db, subscription, date.today())
+        await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
         await db.commit()
 
     assert subscription.status == SubscriptionStatus.LAPSED

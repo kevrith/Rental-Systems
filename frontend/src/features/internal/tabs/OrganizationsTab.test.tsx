@@ -41,10 +41,20 @@ const gifted = {
   access_until: null,
 }
 
+const staffRow = {
+  ...base,
+  id: 'o3',
+  name: 'RentFlow Platform',
+  access_state: 'gift',
+  access_source: 'gift',
+  access_until: null,
+  is_staff_organization: true,
+}
+
 let sent: unknown
 const server = setupServer(
   http.get(`${API_BASE_URL}/internal/organizations/detail`, () =>
-    HttpResponse.json([onTrial, gifted]),
+    HttpResponse.json([onTrial, gifted, staffRow]),
   ),
   http.post(`${API_BASE_URL}/internal/organizations/o1/gift`, async ({ request }) => {
     sent = await request.json()
@@ -114,6 +124,15 @@ describe('free access on the organisations screen', () => {
 
     expect(await screen.findByText('This account has no gift to end')).toBeInTheDocument()
     expect(sent).toEqual({ reason: 'Asked to stop' })
+  })
+
+  it('offers no gift to the staff organisation', async () => {
+    renderTab()
+
+    const staff = within(await row('RentFlow Platform'))
+
+    expect(staff.queryByRole('button', { name: /gift/i })).toBeNull()
+    expect(staff.getByRole('button', { name: 'Plan' })).toBeInTheDocument()
   })
 
   it('does not offer a plan the server does not have', async () => {

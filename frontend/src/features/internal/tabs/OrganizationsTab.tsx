@@ -230,14 +230,17 @@ export function OrganizationsTab() {
                       </Td>
                       <Td>
                         <div className="flex items-center gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={<Gift className="h-3.5 w-3.5" />}
-                            onClick={() => setGiftTarget(row)}
-                          >
-                            {hasRunningGift(row) ? 'End gift' : 'Gift'}
-                          </Button>
+                          {!row.is_staff_organization && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="whitespace-nowrap"
+                              icon={<Gift className="h-3.5 w-3.5 shrink-0" />}
+                              onClick={() => setGiftTarget(row)}
+                            >
+                              {hasRunningGift(row) ? 'End gift' : 'Gift'}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"

@@ -189,7 +189,7 @@ async def start_checkout(
             detail="Add an email address to your profile before subscribing",
         )
 
-    today = date.today()
+    today = today_nairobi()
     period_end = _period_end(today, interval)
 
     subscription = await get_subscription(db, organization.id)
@@ -306,6 +306,16 @@ async def mark_paid(
             subscription.card_last4 = saved["last4"] or None
             subscription.card_brand = saved["brand"] or None
 
+    # A running gift is not undone by money arriving: a renewal confirmed late,
+    # or anything at all once the account is free forever.
+    if (
+        organization is not None
+        and organization.access_state == AccessState.GIFT
+        and (organization.access_until is None or invoice.plan is None)
+    ):
+        _bank_during_gift(db, organization, subscription, invoice)
+        return
+
     if invoice.plan is not None and invoice.interval is not None:
         subscription.plan = invoice.plan
         subscription.interval = invoice.interval
@@ -338,6 +348,42 @@ async def mark_paid(
     )
 
 
+def _bank_during_gift(
+    db: AsyncSession,
+    organization: Organization,
+    subscription: Subscription,
+    invoice: SubscriptionInvoice,
+) -> None:
+    """Record money that arrived while the account is free.
+
+    A one-year gift gets the paid period added after it. A forever gift has no
+    "after", so the payment is flagged for a refund. Either way card charging
+    stays stopped.
+    """
+    if organization.access_until is not None:
+        invoice.period_start = organization.access_until + timedelta(days=1)
+        invoice.period_end = _period_end(invoice.period_start, invoice.interval or subscription.interval)
+        organization.access_until = invoice.period_end
+        subscription.current_period_start = invoice.period_start
+        subscription.current_period_end = invoice.period_end
+        outcome = f"added after the free access, now until {invoice.period_end}"
+    else:
+        outcome = "the account is free forever, so a refund may be due"
+
+    subscription.status = SubscriptionStatus.CANCELLED
+    subscription.cancelled_at = subscription.cancelled_at or datetime.now(UTC)
+    subscription.failed_attempts = 0
+    subscription.grace_ends_at = None
+    audit_service.record(
+        db,
+        organization_id=organization.id,
+        action="subscription.paid_during_gift",
+        entity_type="subscription_invoice",
+        entity_id=invoice.id,
+        summary=f"{invoice.reference_code} (KES {invoice.amount}) paid while free: {outcome}",
+    )
+
+
 async def mark_failed(db: AsyncSession, invoice: SubscriptionInvoice, reason: str) -> None:
     """Record a failed attempt and move the subscription along its dunning path."""
     subscription = invoice.subscription
@@ -360,9 +406,9 @@ async def mark_failed(db: AsyncSession, invoice: SubscriptionInvoice, reason: st
 
     subscription.failed_attempts += 1
     if subscription.grace_ends_at is None:
-        subscription.grace_ends_at = date.today() + timedelta(days=GRACE_DAYS)
+        subscription.grace_ends_at = today_nairobi() + timedelta(days=GRACE_DAYS)
 
-    out_of_road = subscription.failed_attempts >= MAX_ATTEMPTS or date.today() > subscription.grace_ends_at
+    out_of_road = subscription.failed_attempts >= MAX_ATTEMPTS or today_nairobi() > subscription.grace_ends_at
     # LAPSED only stops the retries. Whether the account can still write is
     # decided by its paid-until date and grace.
     subscription.status = SubscriptionStatus.LAPSED if out_of_road else SubscriptionStatus.PAST_DUE
@@ -434,8 +480,8 @@ async def mark_failed_without_invoice(db: AsyncSession, subscription: Subscripti
     """Dunning for a subscription that cannot even be attempted."""
     subscription.failed_attempts += 1
     if subscription.grace_ends_at is None:
-        subscription.grace_ends_at = date.today() + timedelta(days=GRACE_DAYS)
-    if subscription.failed_attempts >= MAX_ATTEMPTS or date.today() > subscription.grace_ends_at:
+        subscription.grace_ends_at = today_nairobi() + timedelta(days=GRACE_DAYS)
+    if subscription.failed_attempts >= MAX_ATTEMPTS or today_nairobi() > subscription.grace_ends_at:
         subscription.status = SubscriptionStatus.LAPSED
     else:
         subscription.status = SubscriptionStatus.PAST_DUE

@@ -112,10 +112,11 @@ celery_app.conf.update(
             "schedule": crontab(hour=7, minute=30),
         },
         # Renew subscriptions due today, and retry the ones still in dunning.
-        # Early, so a card that fails has the whole working day to be fixed.
+        # Just after midnight: until it has run, a card payer whose renewal is
+        # due today reads as overdue.
         "charge-due-subscriptions": {
             "task": "rentflow.charge_due_subscriptions",
-            "schedule": crontab(hour=5, minute=0),
+            "schedule": crontab(hour=0, minute=5),
         },
         # Settle owners who are on daily disbursement, for rent that cleared
         # yesterday. Early enough that the money is with them before the working

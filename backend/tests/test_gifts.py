@@ -1,7 +1,7 @@
 """Free access given by staff: for one year or forever."""
 
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
@@ -104,7 +104,7 @@ async def test_a_gift_stops_card_charges(staff: Actor, owner: Actor, db) -> None
     # And even a subscription left active would not be charged while gifted.
     subscription.status = SubscriptionStatus.ACTIVE
     await db.commit()
-    due = await subscription_service.due_for_renewal(db, date.today())
+    due = await subscription_service.due_for_renewal(db, today_nairobi())
     assert subscription.id not in {row.id for row in due}
 
 

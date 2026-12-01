@@ -672,7 +672,7 @@ def charge_due_subscriptions() -> dict[str, int]:
     from app.services import subscription_service
 
     async def work(db: AsyncSession) -> dict[str, int]:
-        today = date.today()
+        today = today_nairobi()
         outcomes = {"charged": 0, "failed": 0, "no_card": 0}
 
         for subscription in await subscription_service.due_for_renewal(db, today):

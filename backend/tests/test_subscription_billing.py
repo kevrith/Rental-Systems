@@ -60,7 +60,7 @@ def _ok_charge(amount: Decimal) -> paystack_service.ChargeResult:
 
 async def _subscribed_org(db, owner: Actor, *, plan=SubscriptionPlan.STARTER) -> Subscription:
     """An organisation already paying, with a card on file."""
-    today = date.today()
+    today = today_nairobi()
     subscription = Subscription(
         organization_id=uuid.UUID(owner.user["organization_id"]),
         plan=plan,
@@ -243,8 +243,8 @@ async def test_a_subscription_charge_is_not_mistaken_for_rent(
         organization_id=subscription.organization_id,
         subscription_id=subscription.id,
         reference_code="SUB-0001",
-        period_start=date.today(),
-        period_end=date.today() + timedelta(days=29),
+        period_start=today_nairobi(),
+        period_end=today_nairobi() + timedelta(days=29),
         amount=Decimal("2000.00"),
         status=SubscriptionInvoiceStatus.PENDING,
     )
@@ -322,7 +322,7 @@ async def test_a_failed_charge_keeps_the_account_working_during_grace(owner: Act
 
     monkeypatch.setattr(paystack_service, "charge_authorization", fails)
 
-    outcome = await subscription_service.charge_due_subscription(db, subscription, date.today())
+    outcome = await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
     await db.commit()
 
     assert outcome == "failed"
@@ -344,7 +344,7 @@ async def test_retries_bill_one_month_not_three(owner: Actor, db, monkeypatch) -
     monkeypatch.setattr(paystack_service, "charge_authorization", fails)
 
     for _ in range(3):
-        await subscription_service.charge_due_subscription(db, subscription, date.today())
+        await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
         await db.commit()
 
     invoices = list(
@@ -376,7 +376,7 @@ async def test_unpaid_past_grace_drops_the_account_to_read_only(owner: Actor, db
     monkeypatch.setattr(paystack_service, "charge_authorization", fails)
 
     for _ in range(subscription_service.MAX_ATTEMPTS):
-        await subscription_service.charge_due_subscription(db, subscription, date.today())
+        await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
         await db.commit()
 
     assert subscription.status == SubscriptionStatus.LAPSED
@@ -393,7 +393,7 @@ async def test_a_lapsed_account_can_still_be_read_but_not_written(owner: Actor, 
 
     monkeypatch.setattr(paystack_service, "charge_authorization", fails)
     for _ in range(subscription_service.MAX_ATTEMPTS):
-        await subscription_service.charge_due_subscription(db, subscription, date.today())
+        await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
         await db.commit()
     await _let_grace_pass(db, subscription)
 
@@ -414,7 +414,7 @@ async def test_paying_a_late_invoice_restores_writing(owner: Actor, db, monkeypa
 
     monkeypatch.setattr(paystack_service, "charge_authorization", fails)
     for _ in range(subscription_service.MAX_ATTEMPTS):
-        await subscription_service.charge_due_subscription(db, subscription, date.today())
+        await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
         await db.commit()
 
     org = await _let_grace_pass(db, subscription)
@@ -424,7 +424,7 @@ async def test_paying_a_late_invoice_restores_writing(owner: Actor, db, monkeypa
         return _ok_charge(Decimal(subscription.amount))
 
     monkeypatch.setattr(paystack_service, "charge_authorization", succeeds)
-    outcome = await subscription_service.charge_due_subscription(db, subscription, date.today())
+    outcome = await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
     await db.commit()
 
     assert outcome == "charged"
@@ -439,7 +439,7 @@ async def test_a_subscription_with_no_saved_card_cannot_be_charged(owner: Actor,
     subscription.paystack_authorization_code = None
     await db.commit()
 
-    outcome = await subscription_service.charge_due_subscription(db, subscription, date.today())
+    outcome = await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
     await db.commit()
 
     assert outcome == "no_card"
@@ -502,7 +502,7 @@ async def test_an_abandoned_upgrade_does_not_change_what_the_card_is_charged(
 
     monkeypatch.setattr(paystack_service, "charge_authorization", charge)
 
-    await subscription_service.charge_due_subscription(db, subscription, date.today())
+    await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
     await db.commit()
 
     assert charged == [Decimal("2000.00")]
@@ -574,7 +574,7 @@ async def _cancelled_org(db, owner: Actor, *, paid_until: date) -> Subscription:
 
 
 async def test_a_cancelled_subscription_ends_with_the_paid_period(owner: Actor, db, monkeypatch) -> None:
-    await _cancelled_org(db, owner, paid_until=date.today() - timedelta(days=1))
+    await _cancelled_org(db, owner, paid_until=today_nairobi() - timedelta(days=1))
 
     await _run_the_nightly_biller(db, monkeypatch)
 
@@ -582,7 +582,7 @@ async def test_a_cancelled_subscription_ends_with_the_paid_period(owner: Actor, 
 
 
 async def test_a_cancelled_subscription_works_to_the_last_paid_day(owner: Actor, db, monkeypatch) -> None:
-    await _cancelled_org(db, owner, paid_until=date.today())
+    await _cancelled_org(db, owner, paid_until=today_nairobi())
 
     await _run_the_nightly_biller(db, monkeypatch)
 
@@ -590,9 +590,9 @@ async def test_a_cancelled_subscription_works_to_the_last_paid_day(owner: Actor,
 
 
 async def test_paying_again_after_cancelling_restores_the_account(owner: Actor, db, monkeypatch) -> None:
-    subscription = await _cancelled_org(db, owner, paid_until=date.today() - timedelta(days=1))
+    subscription = await _cancelled_org(db, owner, paid_until=today_nairobi() - timedelta(days=1))
     await _run_the_nightly_biller(db, monkeypatch)
-    today = date.today()
+    today = today_nairobi()
     invoice = SubscriptionInvoice(
         organization_id=subscription.organization_id,
         subscription_id=subscription.id,

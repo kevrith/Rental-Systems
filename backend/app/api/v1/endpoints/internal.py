@@ -139,6 +139,7 @@ async def list_organizations_detail(
                 "access_state": org.access_state.value,
                 "access_source": org.access_source.value,
                 "access_until": org.access_until.isoformat() if org.access_until else None,
+                "is_staff_organization": await access_service.is_staff_organisation(db, org.id),
                 "created_at": org.created_at.isoformat(),
                 "suspended_at": org.suspended_at.isoformat() if org.suspended_at else None,
                 "owner_name": owner.full_name if owner else None,
