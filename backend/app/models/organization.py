@@ -21,7 +21,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.access import AccessSource
+from app.core.access import AccessSource, AccessState, today_nairobi
+from app.core.access import access_state as state_of
 from app.core.database import Base
 from app.models.base import TimestampMixin, UUIDPrimaryKeyMixin
 
@@ -280,27 +281,19 @@ class Organization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     @property
+    def access_state(self) -> AccessState:
+        return state_of(self.access_source, self.access_until, self.access_grace_days, today_nairobi())
+
+    @property
     def is_trial_expired(self) -> bool:
-        """True once a trial organization is past its end date.
+        """A trial that has run out (US-006). The owner's data stays visible."""
+        return self.access_source == AccessSource.TRIAL and self.access_state == AccessState.READ_ONLY
 
-        Expired trials drop to read-only rather than losing access — the owner's
-        data stays visible behind an upgrade prompt (US-006).
-        """
-        if self.subscription_plan != SubscriptionPlan.TRIAL or self.trial_ends_at is None:
-            return False
-        return datetime.now(self.trial_ends_at.tzinfo) > self.trial_ends_at
-
-    # Set by the subscription biller when dunning runs out (Sprint 27). A column
-    # rather than a join so the write-gate on every request stays a single row
-    # read, and so a lapse survives the subscription row being changed.
     @property
     def is_read_only(self) -> bool:
-        """True when the account may be read but not written to.
-
-        Two roads lead here — a trial that ran out and a subscription that went
-        unpaid past its grace window — and both keep every record intact.
-        """
-        return self.is_trial_expired or self.subscription_lapsed_at is not None
+        """True when the account may be read but not written to. Every record
+        stays intact whichever way it got here."""
+        return self.access_state == AccessState.READ_ONLY
 
 
 class OrganizationEncryptionKey(UUIDPrimaryKeyMixin, TimestampMixin, Base):

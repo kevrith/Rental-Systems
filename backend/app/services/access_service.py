@@ -22,6 +22,17 @@ def start_trial(organization: Organization, *, days: int) -> None:
     organization.access_grace_days = GRACE_NONE
 
 
+def read_only_reason(organization: Organization) -> str:
+    """What to tell someone whose save has just been refused."""
+    if organization.access_source == AccessSource.TRIAL:
+        return "Your free trial has ended. Upgrade your plan to add or change data."
+    if organization.access_source == AccessSource.GIFT:
+        return "Your free access has ended. Choose a plan to add or change data."
+    if organization.access_grace_days == GRACE_NONE:
+        return "Your subscription has ended. Choose a plan to add or change data."
+    return "Your subscription is unpaid. Settle it to add or change data."
+
+
 def next_period_start(organization: Organization, today: date) -> date:
     """The first day a new payment should cover, so none already held is lost."""
     if organization.access_until is None:

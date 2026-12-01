@@ -16,6 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.core.access import AccessSource, today_nairobi
 from app.core.config import settings
 from app.core.plans import PLAN_PRICES, price_for
 from app.models.organization import Organization, SubscriptionPlan
@@ -88,6 +89,10 @@ async def _subscribed_org(db, owner: Actor, *, plan=SubscriptionPlan.STARTER) ->
             status=SubscriptionInvoiceStatus.PAID,
         )
     )
+    organization = await db.get(Organization, subscription.organization_id)
+    organization.access_source = AccessSource.PAYMENT
+    organization.access_until = subscription.current_period_end
+    organization.access_grace_days = 7
     await db.commit()
     await db.refresh(subscription)
     return subscription
@@ -325,7 +330,6 @@ async def test_a_failed_charge_keeps_the_account_working_during_grace(owner: Act
     assert subscription.grace_ends_at is not None
 
     org = await db.get(Organization, subscription.organization_id)
-    assert org.subscription_lapsed_at is None
     assert org.is_read_only is False  # still fully usable
 
 
@@ -355,7 +359,15 @@ async def test_retries_bill_one_month_not_three(owner: Actor, db, monkeypatch) -
     assert invoices[0].attempts == 3
 
 
-async def test_running_out_of_retries_drops_the_account_to_read_only(owner: Actor, db, monkeypatch) -> None:
+async def _let_grace_pass(db, subscription: Subscription) -> Organization:
+    """Move the paid-until date far enough back that the grace has run out."""
+    organization = await db.get(Organization, subscription.organization_id)
+    organization.access_until = today_nairobi() - timedelta(days=8)
+    await db.commit()
+    return organization
+
+
+async def test_unpaid_past_grace_drops_the_account_to_read_only(owner: Actor, db, monkeypatch) -> None:
     subscription = await _subscribed_org(db, owner)
 
     async def fails(**kwargs):
@@ -368,10 +380,7 @@ async def test_running_out_of_retries_drops_the_account_to_read_only(owner: Acto
         await db.commit()
 
     assert subscription.status == SubscriptionStatus.LAPSED
-
-    org = await db.get(Organization, subscription.organization_id)
-    assert org.subscription_lapsed_at is not None
-    assert org.is_read_only is True
+    assert (await _let_grace_pass(db, subscription)).is_read_only is True
 
 
 async def test_a_lapsed_account_can_still_be_read_but_not_written(owner: Actor, db, monkeypatch) -> None:
@@ -386,6 +395,7 @@ async def test_a_lapsed_account_can_still_be_read_but_not_written(owner: Actor, 
     for _ in range(subscription_service.MAX_ATTEMPTS):
         await subscription_service.charge_due_subscription(db, subscription, date.today())
         await db.commit()
+    await _let_grace_pass(db, subscription)
 
     assert (await owner.get("/api/v1/properties")).status_code == 200
 
@@ -407,7 +417,7 @@ async def test_paying_a_late_invoice_restores_writing(owner: Actor, db, monkeypa
         await subscription_service.charge_due_subscription(db, subscription, date.today())
         await db.commit()
 
-    org = await db.get(Organization, subscription.organization_id)
+    org = await _let_grace_pass(db, subscription)
     assert org.is_read_only is True
 
     async def succeeds(**kwargs):
@@ -556,6 +566,9 @@ async def _cancelled_org(db, owner: Actor, *, paid_until: date) -> Subscription:
     organization = await _organisation(db, owner)
     organization.subscription_plan = subscription.plan
     organization.trial_ends_at = None
+    # Cancelling leaves the paid days and takes away the grace.
+    organization.access_until = paid_until
+    organization.access_grace_days = 0
     await db.commit()
     return subscription
 

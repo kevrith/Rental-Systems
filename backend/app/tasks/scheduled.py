@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import AccessSource, today_nairobi
 from app.core.config import settings
 from app.models.billing import Invoice, InvoiceStatus, Payment, PaymentStatus
 from app.models.notification import (
@@ -22,7 +23,7 @@ from app.models.notification import (
     NotificationChannel,
     NotificationType,
 )
-from app.models.organization import Organization, SubscriptionPlan
+from app.models.organization import Organization
 from app.models.property import Property, Unit
 from app.models.tenant import Tenancy, TenancyStatus, Tenant
 from app.models.user import User, UserRole
@@ -250,20 +251,20 @@ def send_trial_reminders() -> dict[str, int]:
     """Trial expiry nudges at 7, 3 and 1 days remaining (US-006)."""
 
     async def work(db: AsyncSession) -> int:
-        now = datetime.now(UTC)
+        today = today_nairobi()
         sent = 0
 
         organizations = await db.scalars(
             select(Organization).where(
-                Organization.subscription_plan == SubscriptionPlan.TRIAL,
-                Organization.trial_ends_at.is_not(None),
+                Organization.access_source == AccessSource.TRIAL,
+                Organization.access_until.is_not(None),
                 Organization.is_active.is_(True),
             )
         )
         for organization in organizations:
-            if organization.trial_ends_at is None:
+            if organization.access_until is None:
                 continue
-            days_left = (organization.trial_ends_at - now).days
+            days_left = (organization.access_until - today).days
             offset = next((o for o in TRIAL_REMINDER_OFFSETS if days_left == o), None)
             if offset is None:
                 continue
@@ -288,7 +289,7 @@ def send_trial_reminders() -> dict[str, int]:
                     title=f"Your free trial ends in {offset} day{'s' if offset != 1 else ''}",
                     body=(
                         f"{organization.name}'s RentFlow trial ends on "
-                        f"{organization.trial_ends_at.strftime('%d %b %Y')}. Upgrade to keep adding "
+                        f"{organization.access_until.strftime('%d %b %Y')}. Upgrade to keep adding "
                         f"properties, tenants and payments: {settings.FRONTEND_URL}/settings/billing"
                     ),
                     channels=[NotificationChannel.WHATSAPP, NotificationChannel.SMS],
@@ -664,25 +665,15 @@ def charge_due_subscriptions() -> dict[str, int]:
     still due, so it is picked up again by the next run until it either clears
     or exhausts its grace window and lapses to read-only.
 
-    A CANCELLED subscription is never charged again; once its last paid day has
-    passed the account drops to read-only. LAPSED ones have already run out of
-    retries, and one that never took a payment owes nothing.
+    CANCELLED and LAPSED subscriptions are not charged: one was stopped and the
+    other has run out of retries. One that never took a payment owes nothing.
+    Whether an account can still write is decided by its paid-until date, not here.
     """
     from app.services import subscription_service
 
     async def work(db: AsyncSession) -> dict[str, int]:
         today = date.today()
-        outcomes = {"charged": 0, "failed": 0, "no_card": 0, "ended": 0}
-
-        for subscription in await subscription_service.cancelled_and_run_out(db, today):
-            try:
-                await subscription_service.end_cancelled(db, subscription)
-                await db.commit()
-            except Exception:
-                await db.rollback()
-                logger.exception("Could not end subscription for org %s", subscription.organization_id)
-                continue
-            outcomes["ended"] += 1
+        outcomes = {"charged": 0, "failed": 0, "no_card": 0}
 
         for subscription in await subscription_service.due_for_renewal(db, today):
             try:
@@ -699,11 +690,10 @@ def charge_due_subscriptions() -> dict[str, int]:
 
     outcomes = run_async(work)
     logger.info(
-        "Subscription billing: %s charged, %s failed, %s without a card, %s ended",
+        "Subscription billing: %s charged, %s failed, %s without a card",
         outcomes["charged"],
         outcomes["failed"],
         outcomes["no_card"],
-        outcomes.get("ended", 0),
     )
     return outcomes
 

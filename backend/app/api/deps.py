@@ -32,7 +32,7 @@ from app.core.security import decode_token
 from app.models.organization import Organization
 from app.models.property import CaretakerAssignment
 from app.models.user import User, UserRole
-from app.services import staff_access_service
+from app.services import access_service, staff_access_service
 
 T = TypeVar("T")
 
@@ -216,12 +216,10 @@ def assert_can_write(context: OrgContext) -> None:
     if context.role in READ_ONLY_ROLES:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has read-only access")
     if context.organization.is_read_only:
-        detail = (
-            "Your free trial has ended. Upgrade your plan to add or change data."
-            if context.organization.is_trial_expired
-            else "Your subscription is unpaid. Settle it to add or change data."
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=access_service.read_only_reason(context.organization),
         )
-        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=detail)
 
 
 def require_write(*permissions: Permission):

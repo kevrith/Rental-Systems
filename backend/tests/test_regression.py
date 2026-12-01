@@ -288,10 +288,11 @@ async def test_the_routing_table_has_no_duplicate_paths():
 async def test_a_read_only_trial_cannot_write(client: AsyncClient, db):
     """An expired trial drops to read-only; the guard is one dependency, so it is
     worth one test rather than one per endpoint."""
-    from datetime import UTC, datetime, timedelta
+    from datetime import timedelta
 
     from sqlalchemy import select as sa_select
 
+    from app.core.access import today_nairobi
     from app.models.organization import Organization
     from tests.test_phase2 import _make_owner_org
 
@@ -300,7 +301,7 @@ async def test_a_read_only_trial_cannot_write(client: AsyncClient, db):
     org_id = uuid.UUID(me.json()["organization_id"])
 
     organization = await db.scalar(sa_select(Organization).where(Organization.id == org_id))
-    organization.trial_ends_at = datetime.now(UTC) - timedelta(days=1)
+    organization.access_until = today_nairobi() - timedelta(days=1)
     await db.commit()
 
     blocked = await client.post(

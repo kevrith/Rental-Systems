@@ -116,34 +116,6 @@ async def due_for_renewal(db: AsyncSession, today: date) -> list[Subscription]:
     return list(rows)
 
 
-async def cancelled_and_run_out(db: AsyncSession, today: date) -> list[Subscription]:
-    """Cancelled subscriptions whose last paid day has passed and still write."""
-    rows = await db.scalars(
-        select(Subscription)
-        .join(Organization, Organization.id == Subscription.organization_id)
-        .where(
-            Subscription.status == SubscriptionStatus.CANCELLED,
-            Subscription.current_period_end < today,
-            Organization.subscription_lapsed_at.is_(None),
-            _has_a_payment(),
-        )
-    )
-    return list(rows)
-
-
-async def end_cancelled(db: AsyncSession, subscription: Subscription) -> None:
-    """The paid period of a cancelled subscription is over."""
-    await _lock_account(db, subscription)
-    audit_service.record(
-        db,
-        organization_id=subscription.organization_id,
-        action="subscription.ended",
-        entity_type="subscription",
-        entity_id=subscription.id,
-        summary=f"Cancelled subscription ran out on {subscription.current_period_end}",
-    )
-
-
 async def _next_invoice(
     db: AsyncSession,
     subscription: Subscription,
@@ -343,8 +315,6 @@ async def mark_paid(
         # (storage limits, feature checks), so it only moves once money lands.
         organization.subscription_plan = subscription.plan
         organization.trial_ends_at = None
-        # Paying a late invoice restores writing in the same breath.
-        organization.subscription_lapsed_at = None
 
     audit_service.record(
         db,
@@ -384,9 +354,9 @@ async def mark_failed(db: AsyncSession, invoice: SubscriptionInvoice, reason: st
         subscription.grace_ends_at = date.today() + timedelta(days=GRACE_DAYS)
 
     out_of_road = subscription.failed_attempts >= MAX_ATTEMPTS or date.today() > subscription.grace_ends_at
+    # LAPSED only stops the retries. Whether the account can still write is
+    # decided by its paid-until date and grace.
     subscription.status = SubscriptionStatus.LAPSED if out_of_road else SubscriptionStatus.PAST_DUE
-    if out_of_road:
-        await _lock_account(db, subscription)
 
     audit_service.record(
         db,
@@ -458,7 +428,6 @@ async def mark_failed_without_invoice(db: AsyncSession, subscription: Subscripti
         subscription.grace_ends_at = date.today() + timedelta(days=GRACE_DAYS)
     if subscription.failed_attempts >= MAX_ATTEMPTS or date.today() > subscription.grace_ends_at:
         subscription.status = SubscriptionStatus.LAPSED
-        await _lock_account(db, subscription)
     else:
         subscription.status = SubscriptionStatus.PAST_DUE
 
@@ -470,17 +439,6 @@ async def mark_failed_without_invoice(db: AsyncSession, subscription: Subscripti
         entity_id=subscription.id,
         summary=f"Renewal could not be attempted: {reason}",
     )
-
-
-async def _lock_account(db: AsyncSession, subscription: Subscription) -> None:
-    """Drop the organisation to read-only. Nothing is deleted or hidden."""
-    organization = await db.get(Organization, subscription.organization_id)
-    if organization is not None and organization.subscription_lapsed_at is None:
-        organization.subscription_lapsed_at = datetime.now(UTC)
-        logger.warning(
-            "Organisation %s is read-only: subscription unpaid past grace",
-            subscription.organization_id,
-        )
 
 
 async def cancel(db: AsyncSession, subscription: Subscription, actor: User) -> Subscription:

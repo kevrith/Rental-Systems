@@ -1,9 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.access import AccessSource, AccessState
 from app.models.organization import (
     MpesaCollectionMode,
     OperatingMode,
@@ -69,6 +70,10 @@ class OrganizationWithTrial(OrganizationRead):
     is_trial_expired: bool
     trial_days_remaining: int | None
     is_read_only: bool
+    access_state: AccessState
+    access_source: AccessSource
+    access_until: date | None
+    grace_ends_on: date | None
 
 
 class UpdateOrganizationRequest(BaseModel):

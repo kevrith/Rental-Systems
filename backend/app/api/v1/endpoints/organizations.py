@@ -6,9 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgContext, get_org_context, require, require_write
 from app.core import crypto
+from app.core.access import AccessSource, grace_ends_on, today_nairobi
 from app.core.database import get_db
 from app.core.permissions import Permission
-from app.models.organization import MpesaCollectionMode, Organization, SubscriptionPlan
+from app.models.organization import MpesaCollectionMode, Organization
 from app.schemas.auth import MessageResponse
 from app.schemas.organization import (
     MpesaSetupRequest,
@@ -23,11 +24,12 @@ router = APIRouter()
 
 
 def _with_trial(organization: Organization) -> OrganizationWithTrial:
-    is_trial = organization.subscription_plan == SubscriptionPlan.TRIAL
+    is_trial = organization.access_source == AccessSource.TRIAL
     days_remaining: int | None = None
-    if is_trial and organization.trial_ends_at:
-        delta = organization.trial_ends_at - datetime.now(UTC)
-        days_remaining = max(0, delta.days + (1 if delta.seconds else 0))
+    if is_trial and organization.access_until:
+        # A new 30-day trial reads 30; the last working day still reads 1, not 0.
+        left = (organization.access_until - today_nairobi()).days
+        days_remaining = max(1, left) if left >= 0 else 0
 
     return OrganizationWithTrial(
         **OrganizationRead.model_validate(organization).model_dump(),
@@ -35,6 +37,10 @@ def _with_trial(organization: Organization) -> OrganizationWithTrial:
         is_trial_expired=organization.is_trial_expired,
         trial_days_remaining=days_remaining,
         is_read_only=organization.is_read_only,
+        access_state=organization.access_state,
+        access_source=organization.access_source,
+        access_until=organization.access_until,
+        grace_ends_on=grace_ends_on(organization.access_until, organization.access_grace_days),
     )
 
 

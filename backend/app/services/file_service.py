@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgContext
+from app.core.access import AccessSource
 from app.core.config import settings
 from app.models.file import FileCategory, ScanStatus, StoredFile, UploadStatus
 from app.models.organization import Organization, SubscriptionPlan
@@ -40,6 +41,11 @@ def effective_storage_limit_bytes(organization: Organization) -> int | None:
     if organization.storage_limit_bytes is not None:
         return organization.storage_limit_bytes
     plan_gb = PLAN_STORAGE_LIMITS_GB.get(organization.subscription_plan)
+    # A running gift is worth at least the Business allowance, never less than
+    # the plan already gives.
+    gifted = organization.access_source == AccessSource.GIFT and not organization.is_read_only
+    if gifted and plan_gb is not None:
+        plan_gb = max(plan_gb, PLAN_STORAGE_LIMITS_GB[SubscriptionPlan.BUSINESS])
     return plan_gb * GIGABYTE if plan_gb is not None else None
 
 

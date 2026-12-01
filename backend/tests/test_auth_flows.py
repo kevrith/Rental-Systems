@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from app.core.access import today_nairobi
 from app.models.organization import Organization
 from app.models.user import User
 from tests.conftest import TEST_PASSWORD, Actor, fresh_password, unique_phone, unique_suffix
@@ -467,7 +468,7 @@ async def test_a_missing_id_is_a_404_not_a_403(owner: Actor) -> None:
 async def test_expired_trial_blocks_writes_but_allows_reads(owner: Actor, db) -> None:
     """An expired trial becomes read-only, never invisible (US-006)."""
     organization = await db.get(Organization, uuid.UUID(owner.user["organization_id"]))
-    organization.trial_ends_at = datetime.now(UTC) - timedelta(days=1)
+    organization.access_until = today_nairobi() - timedelta(days=1)
     await db.commit()
 
     write = await owner.post("/api/v1/properties", json={"name": "Too Late", "address": "Nairobi"})
