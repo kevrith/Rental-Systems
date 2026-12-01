@@ -104,6 +104,7 @@ import type {
   PortalPaymentMethods,
   BillingInterval,
   PlanOption,
+  PlanQuote,
   Subscription,
   SubscriptionInvoice,
   PortfolioDashboard,
@@ -987,6 +988,7 @@ export const vaultApi = {
 
 export const subscriptionApi = {
   plans: () => get<PlanOption[]>('/billing/plans'),
+  quotes: () => get<PlanQuote[]>('/billing/quotes'),
   current: () => get<Subscription | null>('/billing/subscription'),
   checkout: (body: { plan: string; interval: BillingInterval }) =>
     post<{

@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { bulkApi } from '@/api'
 import type { ImportPreview, ImportResult } from '@/api/types'
 import { apiClient } from '@/lib/api-client'
+import { ExtraUnitsNotice } from '@/components/ExtraUnitsNotice'
 import { PageHeader } from '@/components/PageHeader'
 import {
   Alert,
@@ -246,6 +247,9 @@ export function TenantImportPage() {
                       Anything in the &quot;Owes&quot; column is raised as an opening invoice, so it
                       shows up in arrears and statements from day one.
                     </Alert>
+
+                    {/* Rows without a unit yet create one. */}
+                    <ExtraUnitsNotice adding={preview.ready.filter((row) => !row.unit_id).length} />
 
                     <Button
                       size="lg"

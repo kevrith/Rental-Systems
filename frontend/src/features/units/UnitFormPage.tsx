@@ -7,6 +7,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
 
 import { propertiesApi, unitsApi, customerSuccessApi } from '@/api'
+import { ExtraUnitsNotice } from '@/components/ExtraUnitsNotice'
 import { FileUpload, type UploadedFile } from '@/components/FileUpload'
 import { PageHeader } from '@/components/PageHeader'
 import {
@@ -277,6 +278,8 @@ export function UnitFormPage() {
           </Alert>
         )}
 
+        <ExtraUnitsNotice adding={isEdit ? 0 : 1} />
+
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>
             Cancel
@@ -503,6 +506,8 @@ export function BulkUnitsPage() {
             {serverError}
           </Alert>
         )}
+
+        <ExtraUnitsNotice adding={unitCount} />
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>

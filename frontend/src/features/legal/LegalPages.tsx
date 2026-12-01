@@ -199,7 +199,9 @@ export function TermsOfServicePage() {
 
       <h2>Accounts and trial</h2>
       <p>
-        A new organization gets a 30-day free trial with no card required. After trial expiry,
+        A new organization gets a 30-day free trial with no card required. Each plan includes a
+        number of units; further units are charged per unit, and the amount is shown before you
+        pay. Plans are paid by card or M-PESA through Paystack. After trial expiry,
         the account moves to read-only until a paid plan is selected; existing data is not
         deleted. You're responsible for keeping your login credentials confidential and for
         activity under your account, including anyone you invite as a caretaker or team member.

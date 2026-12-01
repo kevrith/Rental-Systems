@@ -52,6 +52,7 @@ class SubscriptionRead(BaseModel):
     failed_attempts: int
     grace_ends_at: date | None
     cancelled_at: datetime | None
+    auto_renews: bool
 
 
 class SubscriptionInvoiceRead(BaseModel):

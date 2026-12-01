@@ -5,14 +5,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { organizationApi, subscriptionApi } from '@/api'
 import type { Subscription } from '@/api/types'
-import { shortDate } from '@/lib/format'
+import { kes, shortDate } from '@/lib/format'
 
 import { BillingSettingsPage } from './BillingSettingsPage'
 
 vi.mock('@/api', () => ({
   organizationApi: { me: vi.fn() },
   subscriptionApi: {
-    plans: vi.fn(),
+    quotes: vi.fn(),
     current: vi.fn(),
     invoices: vi.fn(),
     checkout: vi.fn(),
@@ -34,16 +34,33 @@ const starter: Subscription = {
   failed_attempts: 0,
   grace_ends_at: null,
   cancelled_at: null,
+  auto_renews: true,
+}
+
+function quoteFor(units: number, included = 10, rate = 150, monthly = 2000, plan = 'starter') {
+  const extra = Math.max(0, units - included)
+  const row = (base: number, months: number) => ({
+    extra_cost: String(extra * rate * months),
+    total: String(base + extra * rate * months),
+  })
+  return {
+    plan,
+    units,
+    included,
+    extra_units: extra,
+    extra_unit_monthly: String(rate),
+    monthly: row(monthly, 1),
+    annual: row(monthly * 10, 10),
+  }
 }
 
 function renderPage(
   subscription: Subscription | null,
   organization: Record<string, unknown> = { access_state: 'paid', access_source: 'payment' },
+  quotes = [quoteFor(3)],
 ) {
   vi.mocked(organizationApi.me).mockResolvedValue(organization)
-  vi.mocked(subscriptionApi.plans).mockResolvedValue([
-    { id: 'starter', monthly: '2000.00', annual: '20000.00' },
-  ] as never)
+  vi.mocked(subscriptionApi.quotes).mockResolvedValue(quotes)
   vi.mocked(subscriptionApi.current).mockResolvedValue(subscription)
   vi.mocked(subscriptionApi.invoices).mockResolvedValue([])
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -64,9 +81,9 @@ describe('Billing: paying for the plan you are already on', () => {
   })
 
   it.each(['past_due', 'lapsed'] as const)('is offered when it is %s', async (status) => {
-    renderPage({ ...starter, status })
+    renderPage({ ...starter, status, auto_renews: status === 'past_due' || status === 'lapsed' })
 
-    expect(await screen.findByRole('button', { name: 'Choose' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Pay now' })).toBeEnabled()
   })
 
   it('is not offered while a cancelled subscription still has paid days left', async () => {
@@ -84,7 +101,7 @@ describe('Billing: paying for the plan you are already on', () => {
       current_period_end: '2020-01-31',
     })
 
-    expect(await screen.findByRole('button', { name: 'Choose' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Pay now' })).toBeEnabled()
   })
 
   it('says a cancelled subscription has ended once its last day has passed', async () => {
@@ -108,7 +125,7 @@ describe('Billing: free access and unpaid accounts', () => {
     renderPage(starter, { access_state: 'gift', access_source: 'gift', access_until })
 
     expect(await screen.findByText(words)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Choose|Current plan/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Pay now|Current plan/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull()
   })
 
@@ -129,5 +146,46 @@ describe('Billing: free access and unpaid accounts', () => {
     )
 
     expect(await screen.findByText('Your subscription is unpaid')).toBeInTheDocument()
+  })
+})
+
+describe('Billing: extra units and M-PESA', () => {
+  const paid = { access_state: 'paid', access_source: 'payment' }
+
+  it('says how many units are over and what that costs before paying', async () => {
+    renderPage(null, paid, [quoteFor(13)])
+
+    expect(
+      await screen.findByText(`Your units: 13. 3 over the 10 included: ${kes('450')}`),
+    ).toBeInTheDocument()
+    expect(screen.getByText(kes('2450'))).toBeInTheDocument()
+    expect(screen.getByText('Card or M-PESA')).toBeInTheDocument()
+  })
+
+  it('says nothing is extra when within the plan', async () => {
+    renderPage(null, paid, [quoteFor(4)])
+
+    expect(await screen.findByText('Your units: 4. Within the 10 included.')).toBeInTheDocument()
+  })
+
+  it('offers card only above the M-PESA limit', async () => {
+    renderPage(null, paid, [quoteFor(10, 10, 150, 200000, 'business')])
+
+    expect(await screen.findByText('Card only')).toBeInTheDocument()
+  })
+
+  it('lets someone who pays by M-PESA pay for the same plan again', async () => {
+    renderPage({ ...starter, auto_renews: false, card_last4: null }, paid)
+
+    expect(await screen.findByRole('button', { name: 'Pay now' })).toBeEnabled()
+    expect(screen.getByText('Pay by')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull()
+  })
+
+  it('shows a card payer the next charge including extras', async () => {
+    renderPage(starter, paid, [quoteFor(13)])
+
+    const row = (await screen.findByText('Next charge amount')).parentElement as HTMLElement
+    expect(row).toHaveTextContent(kes('2450'))
   })
 })

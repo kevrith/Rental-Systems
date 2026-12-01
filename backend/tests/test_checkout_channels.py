@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.models.subscription import SubscriptionInvoice
 from app.services import paystack_service, subscription_service
+from tests.billing_helpers import saved_card_org
 from tests.conftest import Actor
 from tests.test_paystack import SECRET_KEY
 from tests.test_quotes import _property_with_units
@@ -112,3 +113,16 @@ async def test_the_price_for_each_plan_is_shown_before_paying(owner: Actor) -> N
 
 async def test_quotes_need_a_sign_in(client: AsyncClient) -> None:
     assert (await client.get("/api/v1/billing/quotes")).status_code in (401, 403)
+
+
+async def test_the_subscription_says_whether_it_renews_by_itself(owner: Actor, db) -> None:
+    subscription = await saved_card_org(db, owner)
+
+    body = (await owner.get("/api/v1/billing/subscription")).json()
+    assert body["auto_renews"] is True
+
+    subscription.paystack_authorization_code = None  # paid by M-PESA
+    await db.commit()
+
+    body = (await owner.get("/api/v1/billing/subscription")).json()
+    assert body["auto_renews"] is False

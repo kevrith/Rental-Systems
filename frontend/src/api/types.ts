@@ -2519,7 +2519,18 @@ export interface PlanOption {
   annual: string
 }
 
+export interface PlanQuote {
+  plan: string
+  units: number
+  included: number
+  extra_units: number
+  extra_unit_monthly: string
+  monthly: { extra_cost: string; total: string }
+  annual: { extra_cost: string; total: string }
+}
+
 export interface Subscription {
+  auto_renews: boolean
   id: string
   plan: string
   interval: BillingInterval

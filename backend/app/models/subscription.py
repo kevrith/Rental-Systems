@@ -93,6 +93,14 @@ class Subscription(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     @property
+    def auto_renews(self) -> bool:
+        """True when the nightly biller will charge this without anyone asking."""
+        return self.has_saved_card and self.status in (
+            SubscriptionStatus.ACTIVE,
+            SubscriptionStatus.PAST_DUE,
+        )
+
+    @property
     def has_saved_card(self) -> bool:
         return bool(self.paystack_authorization_code and self.billing_email)
 

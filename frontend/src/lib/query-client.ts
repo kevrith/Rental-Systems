@@ -61,6 +61,7 @@ export const queryKeys = {
   leaseTemplates: ['lease-templates'] as const,
   mpesaSetup: ['organization', 'mpesa'] as const,
   billingPlans: ['billing', 'plans'] as const,
+  billingQuotes: ['billing', 'quotes'] as const,
   subscription: ['billing', 'subscription'] as const,
   subscriptionInvoices: ['billing', 'subscription', 'invoices'] as const,
   portalHome: ['portal', 'home'] as const,

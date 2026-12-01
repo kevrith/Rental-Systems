@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, CreditCard } from 'lucide-react'
 import { useState } from 'react'
 
 import { organizationApi, subscriptionApi } from '@/api'
-import type { BillingInterval, Subscription } from '@/api/types'
+import type { BillingInterval, PlanQuote, Subscription } from '@/api/types'
 import {
   Alert,
   Badge,
@@ -29,6 +29,9 @@ const PLAN_LABELS: Record<string, string> = {
   business: 'Business',
 }
 
+// Safaricom's ceiling for one M-PESA payment; above it Paystack offers card only.
+const MPESA_MAX = 150_000
+
 const STATUS_TONE = {
   active: 'success',
   past_due: 'warn',
@@ -46,7 +49,7 @@ export function BillingSettingsPage() {
   const [interval, setInterval] = useState<BillingInterval>('monthly')
   const [error, setError] = useState<string | null>(null)
 
-  const plans = useQuery({ queryKey: queryKeys.billingPlans, queryFn: subscriptionApi.plans })
+  const quotes = useQuery({ queryKey: queryKeys.billingQuotes, queryFn: subscriptionApi.quotes })
   const subscription = useQuery({
     queryKey: queryKeys.subscription,
     queryFn: subscriptionApi.current,
@@ -110,6 +113,7 @@ export function BillingSettingsPage() {
         <CurrentPlan
           subscription={current}
           organization={organization}
+          quote={quotes.data?.find((row) => row.plan === current.plan)}
           onCancel={() => cancel.mutate()}
         />
       )}
@@ -136,41 +140,50 @@ export function BillingSettingsPage() {
           </div>
         </CardHeader>
         <CardBody className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {plans.data?.map((plan) => {
-            const price = interval === 'annual' ? plan.annual : plan.monthly
-            // Blocked only while there are paid days to lose: paying again is how
-            // a late, lapsed or run-out account comes back.
+          {quotes.data?.map((quote) => {
+            const period = interval === 'annual' ? quote.annual : quote.monthly
+            // Blocked only while there is nothing to pay: a card that renews by
+            // itself, or cancelled days still to use.
             const isCurrent =
-              current?.plan === plan.id &&
+              current?.plan === quote.plan &&
               current.interval === interval &&
-              (current.status === 'active' || (current.status === 'cancelled' && !hasEnded(current)))
+              ((current.status === 'active' && current.auto_renews) ||
+                (current.status === 'cancelled' && !hasEnded(current)))
             return (
               <div
-                key={plan.id}
+                key={quote.plan}
                 className="rounded-card border border-slate-200 p-4 dark:border-slate-700"
               >
                 <p className="font-semibold text-slate-900 dark:text-slate-100">
-                  {PLAN_LABELS[plan.id] ?? humanize(plan.id)}
+                  {PLAN_LABELS[quote.plan] ?? humanize(quote.plan)}
                 </p>
                 <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                  {kes(price)}
+                  {kes(period.total)}
                 </p>
                 <p className="text-xs text-slate-500">
                   per {interval === 'annual' ? 'year' : 'month'}
                   {interval === 'annual' ? ' — two months free' : ''}
                 </p>
+                <p className="mt-2 text-xs text-slate-600">
+                  {quote.extra_units
+                    ? `Your units: ${quote.units}. ${quote.extra_units} over the ${quote.included} included: ${kes(period.extra_cost)}`
+                    : `Your units: ${quote.units}. Within the ${quote.included} included.`}
+                </p>
                 <Button
                   className="mt-3 w-full justify-center"
                   variant={isCurrent ? 'secondary' : 'primary'}
                   disabled={isCurrent}
-                  loading={checkout.isPending && checkout.variables === plan.id}
+                  loading={checkout.isPending && checkout.variables === quote.plan}
                   onClick={() => {
                     setError(null)
-                    checkout.mutate(plan.id)
+                    checkout.mutate(quote.plan)
                   }}
                 >
-                  {isCurrent ? 'Current plan' : 'Choose'}
+                  {isCurrent ? 'Current plan' : 'Pay now'}
                 </Button>
+                <p className="mt-1 text-center text-xs text-slate-500">
+                  {Number(period.total) > MPESA_MAX ? 'Card only' : 'Card or M-PESA'}
+                </p>
               </div>
             )
           })}
@@ -237,12 +250,18 @@ export function BillingSettingsPage() {
 function CurrentPlan({
   subscription,
   organization,
+  quote,
   onCancel,
 }: {
   subscription: Subscription
   organization?: AuthOrganization
+  quote?: PlanQuote
   onCancel: () => void
 }) {
+  const renews = subscription.auto_renews
+  const extra = quote
+    ? Number((subscription.interval === 'annual' ? quote.annual : quote.monthly).extra_cost)
+    : 0
   // The account's paid-until date says whether saving has stopped; the
   // subscription only says whether the card could be charged.
   const unpaid = subscription.status === 'past_due' || subscription.status === 'lapsed'
@@ -274,15 +293,26 @@ function CurrentPlan({
 
         <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <Row label="Plan" value={`${PLAN_LABELS[subscription.plan] ?? humanize(subscription.plan)} (${humanize(subscription.interval)})`} />
-          <Row label="Amount" value={kes(subscription.amount)} />
+          <Row
+            label={renews ? 'Next charge amount' : 'Plan price'}
+            value={kes(Number(subscription.amount) + (renews ? extra : 0))}
+          />
           <Row label="Current period ends" value={shortDate(subscription.current_period_end)} />
           <Row
-            label={ended ? 'Ended' : subscription.cancelled_at ? 'Access until' : 'Next charge'}
-            value={
-              subscription.cancelled_at
-                ? shortDate(subscription.current_period_end)
-                : shortDate(subscription.next_billing_date)
+            label={
+              ended
+                ? 'Ended'
+                : subscription.cancelled_at
+                  ? 'Access until'
+                  : renews
+                    ? 'Next charge'
+                    : 'Pay by'
             }
+            value={shortDate(
+              renews && !subscription.cancelled_at
+                ? subscription.next_billing_date
+                : subscription.current_period_end,
+            )}
           />
           <Row
             label="Card"
@@ -294,7 +324,7 @@ function CurrentPlan({
           />
         </div>
 
-        {!subscription.cancelled_at && (
+        {renews && !subscription.cancelled_at && (
           <Button variant="secondary" onClick={onCancel}>
             Cancel subscription
           </Button>
