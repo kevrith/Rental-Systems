@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.access import AccessSource, AccessState, today_nairobi
-from app.core.plans import price_for
+from app.core.plans import Quote, price_for, quote
 from app.models.organization import Organization, SubscriptionPlan
 from app.models.subscription import (
     BillingInterval,
@@ -36,7 +36,13 @@ from app.models.subscription import (
     SubscriptionStatus,
 )
 from app.models.user import User
-from app.services import access_service, audit_service, paystack_service, reference_service
+from app.services import (
+    access_service,
+    audit_service,
+    paystack_service,
+    reference_service,
+    unit_count_service,
+)
 
 logger = logging.getLogger("rentflow.subscription")
 
@@ -157,7 +163,7 @@ async def start_checkout(
     plan: SubscriptionPlan,
     interval: BillingInterval,
     callback_url: str,
-) -> tuple[SubscriptionInvoice, str]:
+) -> tuple[SubscriptionInvoice, str, Quote]:
     """Open the first charge for a plan and return where to send the customer.
 
     The subscription row is created up front but stays inactive until the
@@ -174,8 +180,9 @@ async def start_checkout(
             status_code=status.HTTP_409_CONFLICT,
             detail="Your account is free of charge right now. There is nothing to pay.",
         )
+    units = await unit_count_service.billable_units(db, organization.id)
     try:
-        amount = price_for(plan, annual=interval == BillingInterval.ANNUAL)
+        price = quote(plan, annual=interval == BillingInterval.ANNUAL, units=units)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -199,7 +206,8 @@ async def start_checkout(
             plan=plan,
             interval=interval,
             status=SubscriptionStatus.PAST_DUE,
-            amount=amount,
+            # The plan's own price: extras are counted afresh each renewal.
+            amount=price.base,
             current_period_start=today,
             current_period_end=period_end,
             next_billing_date=today,
@@ -210,13 +218,13 @@ async def start_checkout(
     # An existing subscription is left alone: the choice travels on the invoice
     # and takes effect when this charge succeeds, not before.
     invoice = await _next_invoice(
-        db, subscription, today, period_end, amount=amount, plan=plan, interval=interval
+        db, subscription, today, period_end, amount=price.total, plan=plan, interval=interval
     )
 
     try:
         result = await paystack_service.initialize_subscription_charge(
             email=email,
-            amount=amount,
+            amount=price.total,
             invoice_id=invoice.id,
             organization_id=organization.id,
             callback_url=callback_url,
@@ -239,11 +247,14 @@ async def start_checkout(
         entity_type="subscription",
         entity_id=subscription.id,
         actor=actor,
-        summary=f"Checkout opened for {plan.value} ({interval.value}), KES {amount}",
+        summary=(
+            f"Checkout opened for {plan.value} ({interval.value}), KES {price.total}"
+            f" including {price.extra_units} extra unit(s)"
+        ),
     )
     await db.commit()
     await db.refresh(invoice)
-    return invoice, result.authorization_url
+    return invoice, result.authorization_url, price
 
 
 async def handle_charge(db: AsyncSession, reference: str, body: dict) -> str:
@@ -319,7 +330,7 @@ async def mark_paid(
     if invoice.plan is not None and invoice.interval is not None:
         subscription.plan = invoice.plan
         subscription.interval = invoice.interval
-        subscription.amount = invoice.amount
+        subscription.amount = price_for(invoice.plan, annual=invoice.interval == BillingInterval.ANNUAL)
     subscription.status = SubscriptionStatus.ACTIVE
     subscription.cancelled_at = None
     subscription.failed_attempts = 0

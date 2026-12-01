@@ -38,6 +38,15 @@ _WEBHOOK_LOCK_TTL = 300
 # the reference says which ledger an event belongs to.
 SUBSCRIPTION_PREFIX = "rentflow-sub-"
 
+# Safaricom's ceiling for one M-PESA payment.
+MPESA_MAX = Decimal("150000")
+
+
+def channels_for(amount: Decimal) -> list[str]:
+    """How a subscription payment of this size can be made."""
+    return ["card", "mobile_money"] if amount <= MPESA_MAX else ["card"]
+
+
 # Paystack works in the currency's minor unit — kobo for NGN, cents for KES.
 _MINOR_UNITS = Decimal("100")
 
@@ -130,10 +139,10 @@ async def initialize_subscription_charge(
     organization_id: uuid.UUID,
     callback_url: str,
 ) -> InitializeResult:
-    """Open the first charge of a subscription, which also saves the card.
+    """Open a subscription checkout, payable by card or M-PESA.
 
-    Restricted to the card channel on purpose: this transaction has to leave an
-    authorization behind for later renewals, and no other channel does.
+    Only a card leaves an authorization behind for later renewals; an M-PESA
+    payer pays again each period.
     """
     return await _initialize(
         email=email,
@@ -144,7 +153,7 @@ async def initialize_subscription_charge(
             "subscription_invoice_id": str(invoice_id),
             "organization_id": str(organization_id),
         },
-        channels=["card"],
+        channels=channels_for(amount),
     )
 
 
@@ -248,8 +257,7 @@ def read_authorization(body: dict[str, Any]) -> dict[str, str] | None:
     """The reusable card handle out of a charge payload, when there is one.
 
     Only a card leaves something chargeable behind — pay by bank transfer or
-    M-Pesa through Paystack and there is nothing to save, which is why a
-    subscription's first payment is restricted to the card channel.
+    M-Pesa through Paystack and there is nothing to save.
     """
     data = body.get("data") or body
     auth = data.get("authorization") or {}

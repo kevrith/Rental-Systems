@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import OrgContext, require
 from app.core.database import get_db
 from app.core.permissions import Permission
-from app.core.plans import PLAN_PRICES
+from app.core.plans import PLAN_PRICES, quote
 from app.models.organization import SubscriptionPlan
 from app.models.subscription import (
     BillingInterval,
@@ -25,7 +25,7 @@ from app.models.subscription import (
     SubscriptionInvoiceStatus,
     SubscriptionStatus,
 )
-from app.services import subscription_service
+from app.services import subscription_service, unit_count_service
 
 router = APIRouter()
 
@@ -79,7 +79,25 @@ class CheckoutResponse(BaseModel):
     invoice_id: uuid.UUID
     reference_code: str
     amount: Decimal
+    extra_units: int
     authorization_url: str
+
+
+class PeriodQuote(BaseModel):
+    extra_cost: Decimal
+    total: Decimal
+
+
+class QuoteRead(BaseModel):
+    """What each plan would cost this account, with the units it has now."""
+
+    plan: SubscriptionPlan
+    units: int
+    included: int
+    extra_units: int
+    extra_unit_monthly: Decimal
+    monthly: PeriodQuote
+    annual: PeriodQuote
 
 
 @router.get("/plans", response_model=list[PlanOption])
@@ -95,6 +113,30 @@ async def list_plans(
     return [
         PlanOption(id=plan, monthly=price.monthly, annual=price.annual) for plan, price in PLAN_PRICES.items()
     ]
+
+
+@router.get("/quotes", response_model=list[QuoteRead])
+async def list_quotes(
+    context: OrgContext = Depends(require(Permission.ORG_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+) -> list[QuoteRead]:
+    units = await unit_count_service.billable_units(db, context.organization_id)
+    rows = []
+    for plan, price in PLAN_PRICES.items():
+        monthly = quote(plan, annual=False, units=units)
+        annual = quote(plan, annual=True, units=units)
+        rows.append(
+            QuoteRead(
+                plan=plan,
+                units=units,
+                included=monthly.included,
+                extra_units=monthly.extra_units,
+                extra_unit_monthly=price.extra_unit_monthly,
+                monthly=PeriodQuote(extra_cost=monthly.extra_cost, total=monthly.total),
+                annual=PeriodQuote(extra_cost=annual.extra_cost, total=annual.total),
+            )
+        )
+    return rows
 
 
 @router.get("/subscription", response_model=SubscriptionRead | None)
@@ -114,10 +156,10 @@ async def start_checkout(
     context: OrgContext = Depends(require(Permission.ORG_MANAGE)),
     db: AsyncSession = Depends(get_db),
 ) -> CheckoutResponse:
-    """Open Paystack checkout for a plan. The card it saves pays every renewal."""
+    """Open Paystack checkout for a plan, payable by card or M-PESA."""
     from app.core.config import settings
 
-    invoice, authorization_url = await subscription_service.start_checkout(
+    invoice, authorization_url, price = await subscription_service.start_checkout(
         db,
         context.organization,
         context.user,
@@ -129,6 +171,7 @@ async def start_checkout(
         invoice_id=invoice.id,
         reference_code=invoice.reference_code,
         amount=invoice.amount,
+        extra_units=price.extra_units,
         authorization_url=authorization_url,
     )
 
