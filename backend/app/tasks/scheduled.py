@@ -376,6 +376,7 @@ def send_payment_notices() -> dict[str, int]:
             )
             if await _tell_owners(db, organization, "Your RentFlow renewal", body):
                 subscription.renewal_noticed_for = subscription.next_billing_date
+                subscription.renewal_noticed_amount = amount
                 sent += 1
 
         card_renews = (
@@ -841,19 +842,26 @@ def charge_due_subscriptions() -> dict[str, int]:
     other has run out of retries. One that never took a payment owes nothing.
     Whether an account can still write is decided by its paid-until date, not here.
     """
+    from app.models.subscription import Subscription
     from app.services import subscription_service
 
     async def work(db: AsyncSession) -> dict[str, int]:
         today = today_nairobi()
         outcomes = {"charged": 0, "failed": 0, "no_card": 0}
 
-        for subscription in await subscription_service.due_for_renewal(db, today):
+        # Ids, not rows: a rollback expires every loaded row, and one account's
+        # error must not stop everyone after it.
+        due = [(row.id, row.organization_id) for row in await subscription_service.due_for_renewal(db, today)]
+        for subscription_id, organization_id in due:
             try:
+                subscription = await db.get(Subscription, subscription_id, populate_existing=True)
+                if subscription is None:
+                    continue
                 outcome = await subscription_service.charge_due_subscription(db, subscription, today)
                 await db.commit()
             except Exception:
                 await db.rollback()
-                logger.exception("Subscription renewal errored for org %s", subscription.organization_id)
+                logger.exception("Subscription renewal errored for org %s", organization_id)
                 outcomes["failed"] += 1
                 continue
             outcomes[outcome] = outcomes.get(outcome, 0) + 1

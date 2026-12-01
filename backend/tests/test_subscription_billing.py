@@ -281,8 +281,8 @@ async def test_paying_saves_the_card_and_moves_the_organisation_onto_the_plan(
         organization_id=subscription.organization_id,
         subscription_id=subscription.id,
         reference_code="SUB-0002",
-        period_start=date(2026, 5, 1),
-        period_end=date(2026, 5, 31),
+        period_start=subscription.next_billing_date,
+        period_end=subscription_service._period_end(subscription.next_billing_date, BillingInterval.MONTHLY),
         amount=Decimal("8000.00"),
         status=SubscriptionInvoiceStatus.PENDING,
     )
@@ -298,7 +298,7 @@ async def test_paying_saves_the_card_and_moves_the_organisation_onto_the_plan(
     assert subscription.card_last4 == "4081"
     assert subscription.status == SubscriptionStatus.ACTIVE
     # The next charge is the day after the period just paid for.
-    assert subscription.next_billing_date == date(2026, 6, 1)
+    assert subscription.next_billing_date == invoice.period_end + timedelta(days=1)
 
     org = await db.get(Organization, subscription.organization_id)
     assert org.subscription_plan == SubscriptionPlan.PROFESSIONAL
@@ -597,6 +597,8 @@ async def test_paying_again_after_cancelling_restores_the_account(owner: Actor, 
         organization_id=subscription.organization_id,
         subscription_id=subscription.id,
         reference_code="SUB-AGAIN",
+        plan=SubscriptionPlan.STARTER,
+        interval=BillingInterval.MONTHLY,
         period_start=today,
         period_end=today + timedelta(days=29),
         amount=subscription.amount,

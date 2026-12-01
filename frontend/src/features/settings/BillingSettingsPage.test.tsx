@@ -189,3 +189,30 @@ describe('Billing: extra units and M-PESA', () => {
     expect(row).toHaveTextContent(kes('2450'))
   })
 })
+
+describe('Billing: someone who pays by hand', () => {
+  const byHand = { ...starter, auto_renews: false, card_last4: null, card_brand: null }
+
+  it('is shown the next payment with extras, not just the plan price', async () => {
+    renderPage(byHand, { access_state: 'paid', access_source: 'payment' }, [quoteFor(13)])
+
+    const row = (await screen.findByText('Next payment amount')).parentElement as HTMLElement
+    expect(row).toHaveTextContent(kes('2450'))
+  })
+
+  it.each([
+    ['grace', 'Payment due'],
+    ['read_only', 'Unpaid'],
+  ])('is not called active once the account is in %s', async (access_state, badge) => {
+    renderPage(byHand, { access_state, access_source: 'payment' })
+
+    expect(await screen.findByText(badge)).toBeInTheDocument()
+    expect(screen.queryByText('Active')).toBeNull()
+  })
+
+  it('is active while paid up', async () => {
+    renderPage(byHand, { access_state: 'paid', access_source: 'payment' })
+
+    expect(await screen.findByText('Active')).toBeInTheDocument()
+  })
+})

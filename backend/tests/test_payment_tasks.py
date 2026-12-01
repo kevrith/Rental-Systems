@@ -113,6 +113,7 @@ async def test_a_card_payer_is_told_the_amount_once(owner: Actor, db, monkeypatc
     assert "2,450" in body
     await db.refresh(subscription)
     assert subscription.renewal_noticed_for == subscription.next_billing_date
+    assert subscription.renewal_noticed_amount == Decimal("2450.00")
 
 
 async def test_a_message_that_only_reached_the_console_does_not_count(

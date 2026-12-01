@@ -77,15 +77,16 @@ async def _renewal_invoices(db, subscription) -> list[SubscriptionInvoice]:
     return list(rows)
 
 
-async def _noticed(db, subscription) -> None:
+async def _noticed(db, subscription, amount: str) -> None:
     subscription.renewal_noticed_for = subscription.next_billing_date
+    subscription.renewal_noticed_amount = Decimal(amount)
     await db.commit()
 
 
 async def test_a_payer_who_was_told_is_charged_the_extras(owner: Actor, db, paystack) -> None:
     subscription = await saved_card_org(db, owner)
     await _property_with_units(owner, 13)
-    await _noticed(db, subscription)
+    await _noticed(db, subscription, "2450.00")
 
     assert await _renew(db, subscription) == "charged"
 
@@ -105,7 +106,7 @@ async def test_a_payer_who_was_not_told_is_charged_the_plan_price(owner: Actor, 
 async def test_a_retry_keeps_the_amount(owner: Actor, db, paystack) -> None:
     subscription = await saved_card_org(db, owner)
     await _property_with_units(owner, 12)
-    await _noticed(db, subscription)
+    await _noticed(db, subscription, "2300.00")
     paystack.charge_answer = paystack_service.PaystackError("Declined")
     assert await _renew(db, subscription) == "failed"
     await _property_with_units(owner, 3)  # more units after the first try

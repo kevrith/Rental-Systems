@@ -262,6 +262,17 @@ function CurrentPlan({
   const extra = quote
     ? Number((subscription.interval === 'annual' ? quote.annual : quote.monthly).extra_cost)
     : 0
+  const cancelled = Boolean(subscription.cancelled_at)
+  // Without a card nothing changes the subscription when the period runs out,
+  // so the account's paid-until date is what says whether payment is due.
+  const owing =
+    !renews && !cancelled
+      ? organization?.access_state === 'read_only'
+        ? ({ tone: 'danger', label: 'Unpaid' } as const)
+        : organization?.access_state === 'grace'
+          ? ({ tone: 'warn', label: 'Payment due' } as const)
+          : null
+      : null
   // The account's paid-until date says whether saving has stopped; the
   // subscription only says whether the card could be charged.
   const unpaid = subscription.status === 'past_due' || subscription.status === 'lapsed'
@@ -273,7 +284,9 @@ function CurrentPlan({
     <Card>
       <CardHeader>
         <CardTitle>Your plan</CardTitle>
-        <Badge tone={STATUS_TONE[subscription.status]}>{humanize(subscription.status)}</Badge>
+        <Badge tone={owing?.tone ?? STATUS_TONE[subscription.status]}>
+          {owing?.label ?? humanize(subscription.status)}
+        </Badge>
       </CardHeader>
       <CardBody className="space-y-3">
         {lapsed && (
@@ -294,8 +307,10 @@ function CurrentPlan({
         <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <Row label="Plan" value={`${PLAN_LABELS[subscription.plan] ?? humanize(subscription.plan)} (${humanize(subscription.interval)})`} />
           <Row
-            label={renews ? 'Next charge amount' : 'Plan price'}
-            value={kes(Number(subscription.amount) + (renews ? extra : 0))}
+            label={
+              renews ? 'Next charge amount' : cancelled ? 'Plan price' : 'Next payment amount'
+            }
+            value={kes(Number(subscription.amount) + (cancelled && !renews ? 0 : extra))}
           />
           <Row label="Current period ends" value={shortDate(subscription.current_period_end)} />
           <Row

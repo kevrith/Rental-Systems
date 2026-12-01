@@ -363,6 +363,16 @@ async def mark_paid(
     if invoice.plan is not None and invoice.interval is not None and organization is not None:
         invoice.period_start = access_service.next_period_start(organization, today_nairobi())
         invoice.period_end = _period_end(invoice.period_start, invoice.interval)
+    elif (
+        organization is not None
+        and organization.access_source == AccessSource.PAYMENT
+        and organization.access_until is not None
+        and organization.access_until >= invoice.period_start
+    ):
+        # A renewal confirmed late, after its days were paid some other way:
+        # it buys the time after them instead, and no date moves backwards.
+        invoice.period_start = organization.access_until + timedelta(days=1)
+        invoice.period_end = _period_end(invoice.period_start, subscription.interval)
 
     # A card is only saved on the hosted-page charge; renewals reuse it.
     if authorization:
@@ -386,8 +396,12 @@ async def mark_paid(
         subscription.plan = invoice.plan
         subscription.interval = invoice.interval
         subscription.amount = price_for(invoice.plan, annual=invoice.interval == BillingInterval.ANNUAL)
-    subscription.status = SubscriptionStatus.ACTIVE
-    subscription.cancelled_at = None
+    # Only a new checkout undoes a cancellation. A renewal that was already on
+    # its way when the customer cancelled still buys its period, nothing more.
+    stays_cancelled = invoice.plan is None and subscription.status == SubscriptionStatus.CANCELLED
+    if not stays_cancelled:
+        subscription.status = SubscriptionStatus.ACTIVE
+        subscription.cancelled_at = None
     subscription.failed_attempts = 0
     subscription.grace_ends_at = None
     subscription.current_period_start = invoice.period_start
@@ -396,6 +410,8 @@ async def mark_paid(
 
     if organization is not None:
         access_service.grant_paid(organization, until=invoice.period_end)
+        if stays_cancelled:
+            access_service.end_with_paid_period(organization)
         # The plan on the organisation is what the rest of the app gates on
         # (storage limits, feature checks), so it only moves once money lands.
         organization.subscription_plan = subscription.plan
@@ -571,12 +587,17 @@ async def charge_due_subscription(db: AsyncSession, subscription: Subscription, 
 
 
 async def _renewal_amount(db: AsyncSession, subscription: Subscription, period_start: date) -> Decimal:
-    """The plan price, plus extra units if the customer was told about this renewal."""
-    if subscription.renewal_noticed_for != period_start:
+    """The plan price, plus extra units if the customer was told about this renewal.
+
+    Never more than they were told: units added since wait for the next notice.
+    Units removed since lower the charge.
+    """
+    told = subscription.renewal_noticed_amount
+    if subscription.renewal_noticed_for != period_start or told is None:
         return subscription.amount
     units = await unit_count_service.billable_units(db, subscription.organization_id)
     price = quote(subscription.plan, annual=subscription.interval == BillingInterval.ANNUAL, units=units)
-    return subscription.amount + price.extra_cost
+    return max(subscription.amount, min(told, subscription.amount + price.extra_cost))
 
 
 async def mark_failed_without_invoice(db: AsyncSession, subscription: Subscription, reason: str) -> None:

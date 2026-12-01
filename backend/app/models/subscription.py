@@ -72,6 +72,8 @@ class Subscription(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # The renewal date the customer has been sent the amount for. Extra units are
     # charged only for a renewal they were told about.
     renewal_noticed_for: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # What they were told it would be. The renewal never charges more.
+    renewal_noticed_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
 
     # Paystack's handle on the saved card. Charging it also requires our secret
     # key, so on its own it authorises nothing — but it is still the token that
