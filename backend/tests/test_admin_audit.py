@@ -28,6 +28,8 @@ ADMIN_AUDIT_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/users/{user_id}/impersonate"): "user.impersonated",
     ("POST", "/alerts/{alert_id}/acknowledge"): "alert.acknowledged",
     ("PATCH", "/organizations/{organization_id}/plan"): "organization.plan_changed",
+    ("POST", "/organizations/{organization_id}/gift"): "organization.gift_given",
+    ("POST", "/organizations/{organization_id}/gift/end"): "organization.gift_ended",
     ("POST", "/organizations"): "organization.created",
     ("POST", "/organizations/{organization_id}/suspend"): "organization.suspended",
     ("POST", "/organizations/{organization_id}/reactivate"): "organization.reactivated",

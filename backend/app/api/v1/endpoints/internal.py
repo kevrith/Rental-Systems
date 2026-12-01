@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import request_session_id, require_platform_staff
+from app.core.access import grace_ends_on
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.billing import Payment
@@ -30,8 +31,11 @@ from app.models.security import BreachCategory, BreachSeverity, BreachStatus
 from app.models.tenant import Tenant
 from app.models.user import User, UserRole
 from app.schemas.customer_success import (
+    AccessRead,
     ChangelogEntryRead,
     ChangelogEntryWrite,
+    GiftEndRequest,
+    GiftRequest,
     HelpArticleRead,
     HelpArticleWrite,
     OrganizationHealthScoreRead,
@@ -132,6 +136,9 @@ async def list_organizations_detail(
                 "is_active": org.is_active,
                 "trial_ends_at": org.trial_ends_at.isoformat() if org.trial_ends_at else None,
                 "is_trial_expired": org.is_trial_expired,
+                "access_state": org.access_state.value,
+                "access_source": org.access_source.value,
+                "access_until": org.access_until.isoformat() if org.access_until else None,
                 "created_at": org.created_at.isoformat(),
                 "suspended_at": org.suspended_at.isoformat() if org.suspended_at else None,
                 "owner_name": owner.full_name if owner else None,
@@ -283,6 +290,50 @@ async def acknowledge_alert(
             request=request,
         )
         await db.commit()
+
+
+def _access(organization: Organization) -> AccessRead:
+    return AccessRead(
+        access_state=organization.access_state,
+        access_source=organization.access_source,
+        access_until=organization.access_until,
+        grace_ends_on=grace_ends_on(organization.access_until, organization.access_grace_days),
+    )
+
+
+async def _organization_or_404(db: AsyncSession, organization_id: uuid.UUID) -> Organization:
+    organization = await db.get(Organization, organization_id)
+    if organization is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    return organization
+
+
+@router.post("/organizations/{organization_id}/gift", response_model=AccessRead)
+async def give_gift(
+    organization_id: uuid.UUID,
+    payload: GiftRequest,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> AccessRead:
+    organization = await _organization_or_404(db, organization_id)
+    await access_service.give_gift(
+        db, organization, staff, duration=payload.duration, reason=payload.reason, request=request
+    )
+    return _access(organization)
+
+
+@router.post("/organizations/{organization_id}/gift/end", response_model=AccessRead)
+async def end_gift(
+    organization_id: uuid.UUID,
+    payload: GiftEndRequest,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> AccessRead:
+    organization = await _organization_or_404(db, organization_id)
+    await access_service.end_gift(db, organization, staff, reason=payload.reason, request=request)
+    return _access(organization)
 
 
 @router.patch("/organizations/{organization_id}/plan")

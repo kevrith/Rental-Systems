@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.access import today_nairobi
+from app.core.access import AccessSource, AccessState, today_nairobi
 from app.core.plans import price_for
 from app.models.organization import Organization, SubscriptionPlan
 from app.models.subscription import (
@@ -107,9 +107,13 @@ def _has_a_payment():
 
 async def due_for_renewal(db: AsyncSession, today: date) -> list[Subscription]:
     rows = await db.scalars(
-        select(Subscription).where(
+        select(Subscription)
+        .join(Organization, Organization.id == Subscription.organization_id)
+        .where(
             Subscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE]),
             Subscription.next_billing_date <= today,
+            # No card is charged for a gifted account.
+            Organization.access_source != AccessSource.GIFT,
             _has_a_payment(),
         )
     )
@@ -164,6 +168,11 @@ async def start_checkout(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Card billing is not enabled on this deployment",
+        )
+    if organization.access_state == AccessState.GIFT:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Your account is free of charge right now. There is nothing to pay.",
         )
     try:
         amount = price_for(plan, annual=interval == BillingInterval.ANNUAL)

@@ -1,8 +1,10 @@
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
+from app.core.access import AccessSource, AccessState
 from app.models.customer_success import (
     FeatureRequestStatus,
     HealthTrend,
@@ -132,6 +134,24 @@ class OrganizationPlanUpdate(BaseModel):
     # Omit to leave the existing value alone; pass null to clear it back to
     # the plan default.
     storage_limit_bytes: int | None = Field(default=None)
+
+
+class GiftRequest(BaseModel):
+    duration: Literal["year", "forever"]
+    reason: str = Field(min_length=5, max_length=300)
+
+
+class GiftEndRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
+
+
+class AccessRead(BaseModel):
+    """How long an account can add and change data, and why."""
+
+    access_state: AccessState
+    access_source: AccessSource
+    access_until: date | None
+    grace_ends_on: date | None
 
 
 class NpsPendingRead(BaseModel):
