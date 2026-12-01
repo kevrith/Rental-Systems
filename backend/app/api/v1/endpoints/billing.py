@@ -569,8 +569,8 @@ async def paystack_webhook(request: Request, db: AsyncSession = Depends(get_db))
     Unauthenticated in the session sense — Paystack calls it — but every body is
     HMAC-verified against the secret key before it is parsed. An unsigned or
     mis-signed delivery is refused with a 401 so it is visible in Paystack's own
-    dashboard; a verified one is always answered 200, because a non-200 makes
-    Paystack retry for days.
+    dashboard. A verified one is answered 200, except when we could not confirm
+    it with Paystack: then it is refused so that Paystack sends it again.
     """
     raw = await request.body()
     if not paystack_service.verify_webhook_signature(raw, request.headers.get("x-paystack-signature")):
@@ -587,8 +587,16 @@ async def paystack_webhook(request: Request, db: AsyncSession = Depends(get_db))
     if not await paystack_service.claim_webhook(reference):
         return {"status": "accepted", "detail": "Duplicate event ignored"}
 
-    outcome = await subscription_service.handle_charge(db, reference, body)
-    return {"status": "accepted", "detail": outcome}
+    outcome = await subscription_service.confirm_charge(db, reference, body=body)
+    if outcome == subscription_service.Outcome.UNREACHABLE:
+        # Refused, so Paystack sends it again (it keeps trying for 72 hours).
+        await paystack_service.release_webhook(reference)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Could not confirm the payment yet"
+        )
+    if outcome == subscription_service.Outcome.PENDING:
+        await paystack_service.release_webhook(reference)
+    return {"status": "accepted", "detail": outcome.value}
 
 
 # ------------------------------------------------------------------ demand letters

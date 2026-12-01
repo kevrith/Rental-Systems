@@ -55,6 +55,18 @@ class PaystackError(RuntimeError):
     pass
 
 
+class PaystackUnreachable(PaystackError):
+    """No trustworthy answer: the money may or may not have moved."""
+
+
+class PaystackUnknownReference(PaystackError):
+    """Paystack has no transaction under this reference."""
+
+
+# Statuses that mean the customer, or the bank, has not finished.
+UNFINISHED_STATUSES = frozenset({"abandoned", "ongoing", "pending", "processing", "queued"})
+
+
 @dataclass(slots=True)
 class InitializeResult:
     reference: str
@@ -71,6 +83,8 @@ class ChargeResult:
     paid_at: datetime | None = None
     channel: str | None = None
     gateway_response: str | None = None
+    # The saved-card handle Paystack returns, when asked about a transaction.
+    authorization: dict[str, Any] | None = None
 
 
 def is_configured() -> bool:
@@ -185,7 +199,7 @@ async def _initialize(
                 headers=_headers(),
             )
         except httpx.HTTPError as exc:
-            raise PaystackError(f"Could not reach Paystack: {exc}") from exc
+            raise PaystackUnreachable(f"Could not reach Paystack: {exc}") from exc
 
     body = _json(response)
     if response.status_code >= 400 or not body.get("status"):
@@ -234,7 +248,7 @@ async def charge_authorization(
                 headers=_headers(),
             )
         except httpx.HTTPError as exc:
-            raise PaystackError(f"Could not reach Paystack: {exc}") from exc
+            raise PaystackUnreachable(f"Could not reach Paystack: {exc}") from exc
 
     body = _json(response)
     if response.status_code >= 400 or not body.get("status"):
@@ -281,11 +295,14 @@ async def verify_transaction(reference: str) -> ChargeResult:
                 headers=_headers(),
             )
         except httpx.HTTPError as exc:
-            raise PaystackError(f"Could not reach Paystack: {exc}") from exc
+            raise PaystackUnreachable(f"Could not reach Paystack: {exc}") from exc
 
     body = _json(response)
     if response.status_code >= 400 or not body.get("status"):
-        raise PaystackError(str(body.get("message") or "Paystack could not verify the transaction"))
+        message = str(body.get("message") or "Paystack could not verify the transaction")
+        if response.status_code < 500 and "not found" in message.lower():
+            raise PaystackUnknownReference(message)
+        raise PaystackError(message)
 
     data = body.get("data") or {}
     state = str(data.get("status") or "unknown")
@@ -297,14 +314,17 @@ async def verify_transaction(reference: str) -> ChargeResult:
         paid_at=_parse_paid_at(data.get("paid_at") or data.get("paidAt")),
         channel=str(data.get("channel")) if data.get("channel") else None,
         gateway_response=str(data.get("gateway_response")) if data.get("gateway_response") else None,
+        authorization=data.get("authorization") if isinstance(data.get("authorization"), dict) else None,
     )
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:
+    if response.status_code >= 500:
+        raise PaystackUnreachable(f"Paystack is having trouble ({response.status_code})")
     try:
         body = response.json()
     except ValueError:
-        raise PaystackError(f"Paystack returned a non-JSON response ({response.status_code})") from None
+        raise PaystackUnreachable(f"Paystack returned a non-JSON response ({response.status_code})") from None
     return body if isinstance(body, dict) else {}
 
 
@@ -342,6 +362,11 @@ def parse_event(body: dict[str, Any]) -> ChargeResult:
         channel=str(data.get("channel")) if data.get("channel") else None,
         gateway_response=str(data.get("gateway_response")) if data.get("gateway_response") else None,
     )
+
+
+async def release_webhook(reference: str) -> None:
+    """Give up the claim, so the same notice can be processed when it returns."""
+    await redis_client.delete(f"paystack:webhook:{reference}")
 
 
 async def claim_webhook(reference: str) -> bool:

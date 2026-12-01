@@ -15,6 +15,7 @@ just stops growing until they settle. Losing a landlord's records over a failed
 card would be indefensible.
 """
 
+import enum
 import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -257,36 +258,88 @@ async def start_checkout(
     return invoice, result.authorization_url, price
 
 
-async def handle_charge(db: AsyncSession, reference: str, body: dict) -> str:
-    """Apply a verified Paystack charge that belongs to a subscription.
+class Outcome(str, enum.Enum):
+    """What happened when a charge was checked with Paystack."""
 
-    Called only for references carrying the subscription prefix; rent goes down
-    `payment_service.handle_paystack_event` instead.
+    PAID = "Subscription invoice paid"
+    ALREADY_PAID = "Subscription invoice already paid"
+    DECLINED = "Subscription charge failed"
+    PENDING = "Payment still pending"
+    SHORT = "Paid less than asked"
+    UNREACHABLE = "Verification against Paystack failed"
+    UNKNOWN = "No matching subscription invoice"
+
+
+async def confirm_charge(db: AsyncSession, reference: str, *, body: dict | None = None) -> Outcome:
+    """Ask Paystack about a charge and apply the answer, once.
+
+    The webhook, the nightly re-check and the renewal job all come through here.
+    The invoice row is locked first, so two of them arriving together cannot
+    both apply the same money. Commits.
     """
     invoice = await db.scalar(
         select(SubscriptionInvoice)
         .options(selectinload(SubscriptionInvoice.subscription))
         .where(SubscriptionInvoice.paystack_reference == reference)
+        .with_for_update(of=SubscriptionInvoice)
+        .execution_options(populate_existing=True)
     )
     if invoice is None:
-        return "No matching subscription invoice"
+        return Outcome.UNKNOWN
+    outcome = await _apply_charge(db, invoice, reference, body)
+    await db.commit()
+    return outcome
+
+
+async def _apply_charge(
+    db: AsyncSession, invoice: SubscriptionInvoice, reference: str, body: dict | None
+) -> Outcome:
     if invoice.status == SubscriptionInvoiceStatus.PAID:
-        return "Subscription invoice already paid"
+        return Outcome.ALREADY_PAID
 
     try:
         verification = await paystack_service.verify_transaction(reference)
+    except paystack_service.PaystackUnknownReference:
+        return Outcome.UNKNOWN
     except paystack_service.PaystackError as exc:
         logger.warning("Could not verify subscription charge %s: %s", reference, exc)
-        return "Verification against Paystack failed"
+        return Outcome.UNREACHABLE
 
     if not verification.success:
-        await mark_failed(db, invoice, verification.gateway_response or verification.status)
-        await db.commit()
-        return "Subscription charge failed"
+        if verification.status in paystack_service.UNFINISHED_STATUSES:
+            return Outcome.PENDING
+        if invoice.status != SubscriptionInvoiceStatus.FAILED:
+            await mark_failed(db, invoice, verification.gateway_response or verification.status)
+        return Outcome.DECLINED
 
-    await mark_paid(db, invoice, paid_at=verification.paid_at, authorization=body)
-    await db.commit()
-    return "Subscription invoice paid"
+    if verification.amount is None or verification.amount < invoice.amount:
+        audit_service.record(
+            db,
+            organization_id=invoice.organization_id,
+            action="subscription.short_payment",
+            entity_type="subscription_invoice",
+            entity_id=invoice.id,
+            summary=(
+                f"{invoice.reference_code}: Paystack confirmed KES {verification.amount},"
+                f" KES {invoice.amount} was asked. Nothing was applied."
+            ),
+        )
+        return Outcome.SHORT
+
+    await mark_paid(
+        db,
+        invoice,
+        paid_at=verification.paid_at,
+        authorization=body or {"authorization": verification.authorization},
+    )
+    # The latest payment decides renewal. Only a card can be charged again, and
+    # someone who has just paid by M-PESA must not have an old card charged too.
+    if verification.channel and verification.channel != "card":
+        subscription = invoice.subscription
+        subscription.paystack_authorization_code = None
+        subscription.card_last4 = None
+        subscription.card_brand = None
+    return Outcome.PAID
 
 
 async def mark_paid(
