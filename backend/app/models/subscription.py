@@ -69,6 +69,9 @@ class Subscription(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # The day the next charge is attempted. Indexed because the nightly biller
     # selects on it across every organisation.
     next_billing_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    # The renewal date the customer has been sent the amount for. Extra units are
+    # charged only for a renewal they were told about.
+    renewal_noticed_for: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # Paystack's handle on the saved card. Charging it also requires our secret
     # key, so on its own it authorises nothing — but it is still the token that

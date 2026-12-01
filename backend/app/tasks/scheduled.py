@@ -690,10 +690,11 @@ def charge_due_subscriptions() -> dict[str, int]:
 
     outcomes = run_async(work)
     logger.info(
-        "Subscription billing: %s charged, %s failed, %s without a card",
+        "Subscription billing: %s charged, %s failed, %s without a card, %s waiting",
         outcomes["charged"],
         outcomes["failed"],
         outcomes["no_card"],
+        outcomes.get("waiting", 0),
     )
     return outcomes
 

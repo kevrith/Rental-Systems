@@ -119,8 +119,10 @@ async def due_for_renewal(db: AsyncSession, today: date) -> list[Subscription]:
         .where(
             Subscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE]),
             Subscription.next_billing_date <= today,
-            # No card is charged for a gifted account.
+            # No card is charged for a gifted account, and someone who pays by
+            # M-PESA has no card to charge.
             Organization.access_source != AccessSource.GIFT,
+            Subscription.paystack_authorization_code.is_not(None),
             _has_a_payment(),
         )
     )
@@ -494,8 +496,17 @@ async def charge_due_subscription(db: AsyncSession, subscription: Subscription, 
 
     Reuses the period's existing unpaid invoice rather than raising a new one on
     every retry, so three failed attempts are three attempts on one month — not
-    three months of debt.
+    three months of debt. An attempt with no clear answer is settled with
+    Paystack before anything is charged again.
     """
+    # Read again: a gift or a cancellation may have landed since the due list.
+    await db.refresh(subscription, attribute_names=["status"])
+    organization = await db.get(Organization, subscription.organization_id, populate_existing=True)
+    if subscription.status == SubscriptionStatus.CANCELLED or (
+        organization is not None and organization.access_source == AccessSource.GIFT
+    ):
+        return "skipped"
+
     if not subscription.has_saved_card:
         await mark_failed_without_invoice(db, subscription, "No saved card to charge")
         return "no_card"
@@ -513,13 +524,27 @@ async def charge_due_subscription(db: AsyncSession, subscription: Subscription, 
         )
     )
     if invoice is None:
-        invoice = await _next_invoice(db, subscription, period_start, period_end, amount=subscription.amount)
+        amount = await _renewal_amount(db, subscription, period_start)
+        invoice = await _next_invoice(db, subscription, period_start, period_end, amount=amount)
     invoice.subscription = subscription
+
+    if invoice.status == SubscriptionInvoiceStatus.PENDING and invoice.paystack_reference:
+        earlier = await confirm_charge(db, invoice.paystack_reference)
+        if earlier in (Outcome.PAID, Outcome.ALREADY_PAID):
+            return "charged"
+        if earlier == Outcome.DECLINED:
+            return "failed"
+        # UNKNOWN means it never reached Paystack, so it is safe to send.
+        if earlier != Outcome.UNKNOWN:
+            return "waiting"
 
     # A fresh reference per attempt: Paystack rejects a reused one, and a retry
     # is a genuinely new charge against the same month.
     reference = f"{paystack_service.SUBSCRIPTION_PREFIX}{invoice.id}-{invoice.attempts + 1}"
     invoice.paystack_reference = reference
+    invoice.status = SubscriptionInvoiceStatus.PENDING
+    # Saved before the call, so a crash cannot lose track of money that moved.
+    await db.commit()
 
     try:
         result = await paystack_service.charge_authorization(
@@ -528,16 +553,30 @@ async def charge_due_subscription(db: AsyncSession, subscription: Subscription, 
             authorization_code=subscription.paystack_authorization_code or "",
             reference=reference,
         )
+    except paystack_service.PaystackUnreachable as exc:
+        logger.warning("No answer for renewal %s: %s", reference, exc)
+        return "waiting"
     except paystack_service.PaystackError as exc:
         await mark_failed(db, invoice, str(exc))
         return "failed"
 
     if not result.success:
+        if result.status in paystack_service.UNFINISHED_STATUSES:
+            return "waiting"
         await mark_failed(db, invoice, result.gateway_response or result.status)
         return "failed"
 
     await mark_paid(db, invoice, paid_at=result.paid_at)
     return "charged"
+
+
+async def _renewal_amount(db: AsyncSession, subscription: Subscription, period_start: date) -> Decimal:
+    """The plan price, plus extra units if the customer was told about this renewal."""
+    if subscription.renewal_noticed_for != period_start:
+        return subscription.amount
+    units = await unit_count_service.billable_units(db, subscription.organization_id)
+    price = quote(subscription.plan, annual=subscription.interval == BillingInterval.ANNUAL, units=units)
+    return subscription.amount + price.extra_cost
 
 
 async def mark_failed_without_invoice(db: AsyncSession, subscription: Subscription, reason: str) -> None:
