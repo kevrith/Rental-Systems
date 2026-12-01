@@ -3,12 +3,14 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
-import { subscriptionApi } from '@/api'
+import { organizationApi, subscriptionApi } from '@/api'
 import type { Subscription } from '@/api/types'
+import { shortDate } from '@/lib/format'
 
 import { BillingSettingsPage } from './BillingSettingsPage'
 
 vi.mock('@/api', () => ({
+  organizationApi: { me: vi.fn() },
   subscriptionApi: {
     plans: vi.fn(),
     current: vi.fn(),
@@ -34,7 +36,11 @@ const starter: Subscription = {
   cancelled_at: null,
 }
 
-function renderPage(subscription: Subscription) {
+function renderPage(
+  subscription: Subscription | null,
+  organization: Record<string, unknown> = { access_state: 'paid', access_source: 'payment' },
+) {
+  vi.mocked(organizationApi.me).mockResolvedValue(organization)
   vi.mocked(subscriptionApi.plans).mockResolvedValue([
     { id: 'starter', monthly: '2000.00', annual: '20000.00' },
   ] as never)
@@ -91,5 +97,37 @@ describe('Billing: paying for the plan you are already on', () => {
 
     expect(await screen.findByText(/Your subscription ended on/)).toBeInTheDocument()
     expect(screen.queryByText(/You keep full access/)).toBeNull()
+  })
+})
+
+describe('Billing: free access and unpaid accounts', () => {
+  it.each([
+    [null, 'Free forever'],
+    ['2099-01-31', `Free until ${shortDate('2099-01-31')}`],
+  ])('offers no payment while a gift runs (until %s)', async (access_until, words) => {
+    renderPage(starter, { access_state: 'gift', access_source: 'gift', access_until })
+
+    expect(await screen.findByText(words)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Choose|Current plan/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull()
+  })
+
+  it('only warns while a failed payment is still in grace', async () => {
+    renderPage(
+      { ...starter, status: 'lapsed' },
+      { access_state: 'grace', access_source: 'payment', grace_ends_on: '2099-02-07' },
+    )
+
+    expect(await screen.findByText('We could not charge your card')).toBeInTheDocument()
+    expect(screen.queryByText('Your subscription is unpaid')).toBeNull()
+  })
+
+  it('says the subscription is unpaid once the account is read-only', async () => {
+    renderPage(
+      { ...starter, status: 'lapsed' },
+      { access_state: 'read_only', access_source: 'payment', is_read_only: true },
+    )
+
+    expect(await screen.findByText('Your subscription is unpaid')).toBeInTheDocument()
   })
 })

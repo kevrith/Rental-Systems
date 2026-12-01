@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, CreditCard } from 'lucide-react'
 import { useState } from 'react'
 
-import { subscriptionApi } from '@/api'
+import { organizationApi, subscriptionApi } from '@/api'
 import type { BillingInterval, Subscription } from '@/api/types'
 import {
   Alert,
@@ -18,8 +18,10 @@ import {
   Td,
   Th,
 } from '@/components/ui'
+import { accessLabel } from '@/lib/access'
 import { errorMessage, humanize, kes, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
+import type { AuthOrganization } from '@/store/auth-store'
 
 const PLAN_LABELS: Record<string, string> = {
   starter: 'Starter',
@@ -54,6 +56,11 @@ export function BillingSettingsPage() {
     queryFn: subscriptionApi.invoices,
   })
 
+  const organizationQuery = useQuery({
+    queryKey: queryKeys.organization,
+    queryFn: organizationApi.me,
+  })
+
   const checkout = useMutation({
     mutationFn: (plan: string) => subscriptionApi.checkout({ plan, interval }),
     onSuccess: (result) => {
@@ -70,9 +77,12 @@ export function BillingSettingsPage() {
     onError: (cancelError) => setError(errorMessage(cancelError)),
   })
 
-  if (subscription.isPending) return <Skeleton className="h-40" />
+  if (subscription.isPending || organizationQuery.isPending) return <Skeleton className="h-40" />
 
   const current = subscription.data
+  const organization = organizationQuery.data as unknown as AuthOrganization | undefined
+  // While a gift runs there is nothing to pay and nothing to cancel.
+  const gifted = organization?.access_state === 'gift'
 
   return (
     <div className="space-y-5">
@@ -82,8 +92,29 @@ export function BillingSettingsPage() {
         </Alert>
       )}
 
-      {current && <CurrentPlan subscription={current} onCancel={() => cancel.mutate()} />}
+      {gifted && organization && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{accessLabel(organization)}</CardTitle>
+            <Badge tone="success">No charge</Badge>
+          </CardHeader>
+          <CardBody>
+            <p className="text-sm text-slate-600">
+              Everything is included, with no unit limit. There is nothing to pay.
+            </p>
+          </CardBody>
+        </Card>
+      )}
 
+      {current && !gifted && (
+        <CurrentPlan
+          subscription={current}
+          organization={organization}
+          onCancel={() => cancel.mutate()}
+        />
+      )}
+
+      {!gifted && (
       <Card>
         <CardHeader>
           <CardTitle>{current ? 'Change plan' : 'Choose a plan'}</CardTitle>
@@ -145,6 +176,7 @@ export function BillingSettingsPage() {
           })}
         </CardBody>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -204,13 +236,18 @@ export function BillingSettingsPage() {
 
 function CurrentPlan({
   subscription,
+  organization,
   onCancel,
 }: {
   subscription: Subscription
+  organization?: AuthOrganization
   onCancel: () => void
 }) {
-  const lapsed = subscription.status === 'lapsed'
-  const pastDue = subscription.status === 'past_due'
+  // The account's paid-until date says whether saving has stopped; the
+  // subscription only says whether the card could be charged.
+  const unpaid = subscription.status === 'past_due' || subscription.status === 'lapsed'
+  const lapsed = unpaid && organization?.access_state === 'read_only'
+  const pastDue = unpaid && !lapsed
   const ended = Boolean(subscription.cancelled_at) && hasEnded(subscription)
 
   return (
@@ -228,8 +265,10 @@ function CurrentPlan({
         )}
         {pastDue && (
           <Alert tone="warn" title="We could not charge your card" icon={<AlertCircle className="h-4 w-4" />}>
-            We will try again{subscription.grace_ends_at ? ` until ${shortDate(subscription.grace_ends_at)}` : ''}.
-            Update your card to avoid losing the ability to add or change data.
+            {organization?.grace_ends_on
+              ? `You can keep working until ${shortDate(organization.grace_ends_on)}. `
+              : ''}
+            Choose a plan to pay with a working card.
           </Alert>
         )}
 

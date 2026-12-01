@@ -42,10 +42,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { notificationsApi, organizationApi } from '@/api'
+import { AccessBanner } from '@/components/AccessBanner'
 import { authApi } from '@/api/auth'
 import { isTokenExpired } from '@/lib/api-client'
 import { SyncIndicator } from '@/components/SyncIndicator'
-import { Badge, Button } from '@/components/ui'
 import { ViewAsBanner } from '@/components/ViewAsBanner'
 import { CommandPalette } from '@/components/CommandPalette'
 import { InstallPrompt } from '@/components/InstallPrompt'
@@ -59,6 +59,7 @@ import { cn } from '@/lib/cn'
 import { initials } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 import { getViewAs } from '@/lib/view-as'
+import { accessLabel } from '@/lib/access'
 import { useAuthStore, type AuthOrganization } from '@/store/auth-store'
 import { useCommandPaletteStore } from '@/store/command-palette-store'
 
@@ -425,12 +426,8 @@ export function AppShell() {
             <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
               {org?.name ?? 'RentFlow'}
             </p>
-            {org?.is_trial && (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {org.is_trial_expired
-                  ? 'Trial ended'
-                  : `Trial · ${org.trial_days_remaining ?? 0} day(s) left`}
-              </p>
+            {org?.access_state && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">{accessLabel(org)}</p>
             )}
           </div>
 
@@ -482,7 +479,7 @@ export function AppShell() {
           </Link>
         </header>
 
-        <TrialBanner organization={org} />
+        <AccessBanner organization={org} />
 
         <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
@@ -585,42 +582,6 @@ function UserFooter({ onLogout }: { onLogout: () => void }) {
         <LogOut className="h-4 w-4" />
         Log out
       </button>
-    </div>
-  )
-}
-
-/** Trial countdown and the read-only notice once it lapses (US-006). */
-function TrialBanner({ organization }: { organization?: AuthOrganization }) {
-  if (!organization?.is_trial) return null
-
-  if (organization.is_trial_expired) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-danger-100 bg-danger-50 px-4 py-2.5 sm:px-6">
-        <p className="text-sm text-danger-700">
-          <span className="font-medium">Your free trial has ended.</span> Your data is safe and fully
-          visible, but you cannot add or change anything until you upgrade.
-        </p>
-        <Button size="sm" variant="danger" onClick={() => undefined}>
-          Upgrade plan
-        </Button>
-      </div>
-    )
-  }
-
-  const days = organization.trial_days_remaining ?? 0
-  if (days > 7) return null
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-warn-100 bg-warn-50 px-4 py-2.5 sm:px-6">
-      <p className="text-sm text-warn-700">
-        <Badge tone="warn" className="mr-2">
-          {days} day{days === 1 ? '' : 's'} left
-        </Badge>
-        Your free trial ends soon. Upgrade to keep adding properties, tenants and payments.
-      </p>
-      <Button size="sm" variant="secondary" onClick={() => undefined}>
-        See plans
-      </Button>
     </div>
   )
 }

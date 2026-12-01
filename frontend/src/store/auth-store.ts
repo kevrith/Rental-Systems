@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
+import type { AccessSource, AccessState } from '@/api/types'
 import { endViewAs, getViewAs } from '@/lib/view-as'
 
 export interface AuthUser {
@@ -36,6 +37,11 @@ export interface AuthOrganization {
   is_trial_expired?: boolean
   trial_days_remaining?: number | null
   is_read_only?: boolean
+  // How long the account can add and change data (from /organizations/me).
+  access_state?: AccessState
+  access_source?: AccessSource
+  access_until?: string | null
+  grace_ends_on?: string | null
 }
 
 interface AuthState {
