@@ -39,6 +39,7 @@ from app.schemas.customer_success import (
     OrganizationPlanUpdate,
 )
 from app.services import (
+    access_service,
     audit_service,
     breach_service,
     changelog_service,
@@ -858,6 +859,8 @@ async def create_organization(
         operating_mode=OperatingMode(payload.operating_mode),
         subscription_plan=SubscriptionPlan(payload.plan),
     )
+    # Every new account starts on a trial; free use is given with a gift.
+    access_service.start_trial(org, days=settings.TRIAL_PERIOD_DAYS)
     db.add(org)
     await db.flush()
 

@@ -33,6 +33,7 @@ from app.schemas.auth import (
 )
 from app.schemas.handover import HandoverCode
 from app.services import (
+    access_service,
     audit_service,
     notification_service,
     otp_service,
@@ -284,10 +285,10 @@ async def register_organization(
         slug=slug,
         operating_mode=OperatingMode.AGENCY if is_agency else OperatingMode.OWNER,
         subscription_plan=SubscriptionPlan.TRIAL,
-        trial_ends_at=datetime.now(UTC) + timedelta(days=settings.TRIAL_PERIOD_DAYS),
         contact_email=payload.email,
         contact_phone=phone,
     )
+    access_service.start_trial(organization, days=settings.TRIAL_PERIOD_DAYS)
     db.add(organization)
     await db.flush()
 
@@ -352,10 +353,10 @@ async def register_organization_with_google(
         slug=slug,
         operating_mode=OperatingMode.AGENCY if is_agency else OperatingMode.OWNER,
         subscription_plan=SubscriptionPlan.TRIAL,
-        trial_ends_at=datetime.now(UTC) + timedelta(days=settings.TRIAL_PERIOD_DAYS),
         contact_email=identity.email,
         contact_phone=phone,
     )
+    access_service.start_trial(organization, days=settings.TRIAL_PERIOD_DAYS)
     db.add(organization)
     await db.flush()
 

@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.access import today_nairobi
 from app.core.plans import price_for
 from app.models.organization import Organization, SubscriptionPlan
 from app.models.subscription import (
@@ -35,7 +36,7 @@ from app.models.subscription import (
     SubscriptionStatus,
 )
 from app.models.user import User
-from app.services import audit_service, paystack_service, reference_service
+from app.services import access_service, audit_service, paystack_service, reference_service
 
 logger = logging.getLogger("rentflow.subscription")
 
@@ -309,6 +310,13 @@ async def mark_paid(
     invoice.paid_at = paid_at or datetime.now(UTC)
     invoice.failure_reason = None
 
+    organization = await db.get(Organization, subscription.organization_id)
+    # A checkout pays for the days after whatever the account already holds. A
+    # renewal keeps the period it was raised for.
+    if invoice.plan is not None and invoice.interval is not None and organization is not None:
+        invoice.period_start = access_service.next_period_start(organization, today_nairobi())
+        invoice.period_end = _period_end(invoice.period_start, invoice.interval)
+
     # A card is only saved on the hosted-page charge; renewals reuse it.
     if authorization:
         saved = paystack_service.read_authorization(authorization)
@@ -329,8 +337,8 @@ async def mark_paid(
     subscription.current_period_end = invoice.period_end
     subscription.next_billing_date = invoice.period_end + timedelta(days=1)
 
-    organization = await db.get(Organization, subscription.organization_id)
     if organization is not None:
+        access_service.grant_paid(organization, until=invoice.period_end)
         # The plan on the organisation is what the rest of the app gates on
         # (storage limits, feature checks), so it only moves once money lands.
         organization.subscription_plan = subscription.plan
@@ -479,6 +487,9 @@ async def cancel(db: AsyncSession, subscription: Subscription, actor: User) -> S
     """Stop future charges. Access runs to the end of the paid period."""
     subscription.status = SubscriptionStatus.CANCELLED
     subscription.cancelled_at = datetime.now(UTC)
+    organization = await db.get(Organization, subscription.organization_id)
+    if organization is not None:
+        access_service.end_with_paid_period(organization)
     audit_service.record(
         db,
         organization_id=subscription.organization_id,

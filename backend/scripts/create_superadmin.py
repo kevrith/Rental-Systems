@@ -55,6 +55,7 @@ import sys
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import AccessSource
 from app.core.database import AsyncSessionLocal
 from app.core.security import hash_password
 from app.models.organization import OperatingMode, Organization, SubscriptionPlan
@@ -96,6 +97,8 @@ async def _platform_organization(db: AsyncSession, name: str) -> Organization:
         # Not a customer: no trial to expire, no plan limit to trip over.
         subscription_plan=SubscriptionPlan.ENTERPRISE,
         trial_ends_at=None,
+        access_source=AccessSource.GIFT,
+        access_until=None,
         is_active=True,
     )
     db.add(organization)

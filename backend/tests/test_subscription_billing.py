@@ -205,7 +205,9 @@ async def test_checkout_does_not_put_anyone_on_a_paid_plan_before_they_pay(
     await db.refresh(org)
     assert org.subscription_plan == SubscriptionPlan.TRIAL  # unchanged until paid
 
-    invoice = await db.scalar(select(SubscriptionInvoice))
+    invoice = await db.scalar(
+        select(SubscriptionInvoice).where(SubscriptionInvoice.organization_id == org.id)
+    )
     assert invoice.status == SubscriptionInvoiceStatus.PENDING
 
 
