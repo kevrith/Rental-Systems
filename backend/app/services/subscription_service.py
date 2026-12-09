@@ -903,7 +903,7 @@ async def record_direct_payment(
     return invoice
 
 
-def _applied_at(invoice: SubscriptionInvoice) -> datetime:
+def applied_at(invoice: SubscriptionInvoice) -> datetime:
     """When a payment took effect on the account, which decides what came last.
 
     A payment recorded by hand is dated by when it was received, which can be
@@ -923,7 +923,7 @@ async def latest_payment(db: AsyncSession, organization_id: uuid.UUID) -> Subscr
         )
     )
     paid = list(rows)
-    return max(paid, key=_applied_at) if paid else None
+    return max(paid, key=applied_at) if paid else None
 
 
 def _restore_subscription(subscription: Subscription, prior: dict[str, Any] | None) -> None:

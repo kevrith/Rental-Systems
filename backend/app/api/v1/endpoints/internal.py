@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import request_session_id, require_platform_staff
-from app.core.access import grace_ends_on
+from app.core.access import NAIROBI, AccessState, grace_ends_on
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.billing import Payment
@@ -25,9 +26,10 @@ from app.models.customer_success import (
 )
 from app.models.demo import DemoDataset
 from app.models.notification import NotificationChannel, NotificationType
-from app.models.organization import Organization
+from app.models.organization import Organization, SubscriptionPlan
 from app.models.property import Property, Unit
 from app.models.security import BreachCategory, BreachSeverity, BreachStatus
+from app.models.subscription import SubscriptionInvoice, SubscriptionInvoiceStatus
 from app.models.tenant import Tenant
 from app.models.user import User, UserRole
 from app.schemas.customer_success import (
@@ -41,6 +43,10 @@ from app.schemas.customer_success import (
     OrganizationHealthScoreRead,
     OrganizationHealthSummary,
     OrganizationPlanUpdate,
+    PaymentPreviewRead,
+    PaymentRequest,
+    PaymentVoidRequest,
+    SubscriptionPaymentRead,
 )
 from app.services import (
     access_service,
@@ -51,6 +57,7 @@ from app.services import (
     notification_service,
     referral_service,
     session_service,
+    subscription_service,
 )
 
 router = APIRouter()
@@ -334,6 +341,149 @@ async def end_gift(
 ) -> AccessRead:
     organization = await _organization_or_404(db, organization_id)
     await access_service.end_gift(db, organization, staff, reason=payload.reason, request=request)
+    return _access(organization)
+
+
+def _payment_input(payload: PaymentRequest) -> subscription_service.DirectPaymentInput:
+    return subscription_service.DirectPaymentInput(
+        plan=payload.plan,
+        interval=payload.interval,
+        months=payload.months,
+        amount=payload.amount,
+        method=payload.method,
+        reference=payload.reference,
+        received_on=payload.received_on,
+    )
+
+
+def _payment_read(
+    invoice: SubscriptionInvoice,
+    *,
+    plan: SubscriptionPlan | None,
+    recorded_by_name: str | None,
+    can_void: bool,
+) -> SubscriptionPaymentRead:
+    received_on = invoice.received_on or (
+        invoice.paid_at.astimezone(NAIROBI).date() if invoice.paid_at else None
+    )
+    return SubscriptionPaymentRead(
+        id=invoice.id,
+        reference_code=invoice.reference_code,
+        source=invoice.source,
+        method=invoice.method,
+        external_reference=invoice.external_reference,
+        amount=invoice.amount,
+        plan=invoice.plan or plan,
+        period_start=invoice.period_start,
+        period_end=invoice.period_end,
+        received_on=received_on,
+        status=invoice.status,
+        void_reason=invoice.void_reason,
+        recorded_by_name=recorded_by_name,
+        can_void=can_void,
+    )
+
+
+@router.post(
+    "/organizations/{organization_id}/subscription-payments/preview", response_model=PaymentPreviewRead
+)
+async def preview_payment(
+    organization_id: uuid.UUID,
+    payload: PaymentRequest,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> PaymentPreviewRead:
+    """What recording this payment would give the account. Writes nothing."""
+    organization = await _organization_or_404(db, organization_id)
+    preview = await subscription_service.preview_direct_payment(db, organization, _payment_input(payload))
+    return PaymentPreviewRead(
+        period_start=preview.period_start,
+        period_end=preview.period_end,
+        access_until=preview.access_until,
+        grace_ends_on=preview.grace_ends_on,
+    )
+
+
+@router.post(
+    "/organizations/{organization_id}/subscription-payments",
+    response_model=SubscriptionPaymentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_payment(
+    organization_id: uuid.UUID,
+    payload: PaymentRequest,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> SubscriptionPaymentRead:
+    organization = await _organization_or_404(db, organization_id)
+    invoice = await subscription_service.record_direct_payment(
+        db, organization, staff, _payment_input(payload), request=request
+    )
+    return _payment_read(invoice, plan=payload.plan, recorded_by_name=staff.full_name, can_void=True)
+
+
+@router.get(
+    "/organizations/{organization_id}/subscription-payments", response_model=list[SubscriptionPaymentRead]
+)
+async def list_payments(
+    organization_id: uuid.UUID,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[SubscriptionPaymentRead]:
+    """Every payment received for the account, newest first, with the one that can be undone."""
+    organization = await _organization_or_404(db, organization_id)
+    invoices = list(
+        await db.scalars(
+            select(SubscriptionInvoice)
+            .where(
+                SubscriptionInvoice.organization_id == organization_id,
+                SubscriptionInvoice.status.in_(
+                    [SubscriptionInvoiceStatus.PAID, SubscriptionInvoiceStatus.VOID]
+                ),
+            )
+            .options(selectinload(SubscriptionInvoice.subscription))
+        )
+    )
+    invoices.sort(key=subscription_service.applied_at, reverse=True)
+    latest = await subscription_service.latest_payment(db, organization_id)
+    names: dict[uuid.UUID, str] = {}
+    staff_ids = [invoice.recorded_by_id for invoice in invoices if invoice.recorded_by_id]
+    if staff_ids:
+        for user_id, full_name in (
+            await db.execute(select(User.id, User.full_name).where(User.id.in_(staff_ids)))
+        ).all():
+            names[user_id] = full_name
+    free_now = organization.access_state == AccessState.GIFT
+    return [
+        _payment_read(
+            invoice,
+            plan=invoice.subscription.plan,
+            recorded_by_name=names.get(invoice.recorded_by_id) if invoice.recorded_by_id else None,
+            can_void=latest is not None
+            and invoice.id == latest.id
+            and invoice.source == "direct"
+            and not free_now,
+        )
+        for invoice in invoices
+    ]
+
+
+@router.post(
+    "/organizations/{organization_id}/subscription-payments/{invoice_id}/void", response_model=AccessRead
+)
+async def void_payment(
+    organization_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    payload: PaymentVoidRequest,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> AccessRead:
+    organization = await _organization_or_404(db, organization_id)
+    await subscription_service.void_direct_payment(
+        db, organization, staff, invoice_id, payload.reason, request=request
+    )
     return _access(organization)
 
 
@@ -893,7 +1043,7 @@ async def create_organization(
     import secrets
 
     from app.core.security import hash_password
-    from app.models.organization import OperatingMode, SubscriptionPlan
+    from app.models.organization import OperatingMode
 
     existing = await db.scalar(select(User).where(User.email == payload.owner_email))
     if existing:

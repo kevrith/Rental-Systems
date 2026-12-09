@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
@@ -14,6 +15,7 @@ from app.models.customer_success import (
     SupportRequestStatus,
 )
 from app.models.organization import SubscriptionPlan
+from app.models.subscription import BillingInterval, SubscriptionInvoiceStatus
 
 
 class OnboardingProgressRead(BaseModel):
@@ -143,6 +145,46 @@ class GiftRequest(BaseModel):
 
 class GiftEndRequest(BaseModel):
     reason: str = Field(min_length=5, max_length=300)
+
+
+class PaymentRequest(BaseModel):
+    """Money a customer paid RentFlow directly, as staff entered it."""
+
+    plan: SubscriptionPlan
+    interval: BillingInterval
+    months: int = Field(default=1, ge=1, le=12)  # monthly only; a year is a year
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    method: Literal["mpesa", "bank", "cash"]
+    reference: str | None = Field(default=None, max_length=100)
+    received_on: date
+
+
+class PaymentPreviewRead(BaseModel):
+    period_start: date
+    period_end: date
+    access_until: date
+    grace_ends_on: date
+
+
+class PaymentVoidRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
+
+
+class SubscriptionPaymentRead(BaseModel):
+    id: uuid.UUID
+    reference_code: str
+    source: str
+    method: str | None
+    external_reference: str | None
+    amount: Decimal
+    plan: SubscriptionPlan | None
+    period_start: date
+    period_end: date
+    received_on: date | None
+    status: SubscriptionInvoiceStatus
+    void_reason: str | None
+    recorded_by_name: str | None
+    can_void: bool
 
 
 class AccessRead(BaseModel):

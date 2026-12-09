@@ -30,6 +30,8 @@ ADMIN_AUDIT_ACTIONS: dict[tuple[str, str], str] = {
     ("PATCH", "/organizations/{organization_id}/plan"): "organization.plan_changed",
     ("POST", "/organizations/{organization_id}/gift"): "organization.gift_given",
     ("POST", "/organizations/{organization_id}/gift/end"): "organization.gift_ended",
+    ("POST", "/organizations/{organization_id}/subscription-payments"): "payment.recorded",
+    ("POST", "/organizations/{organization_id}/subscription-payments/{invoice_id}/void"): "payment.voided",
     ("POST", "/organizations"): "organization.created",
     ("POST", "/organizations/{organization_id}/suspend"): "organization.suspended",
     ("POST", "/organizations/{organization_id}/reactivate"): "organization.reactivated",
@@ -53,6 +55,10 @@ ADMIN_AUDIT_ACTIONS: dict[tuple[str, str], str] = {
 }
 
 
+# POST routes that only answer a question: they take a body, so they cannot be GETs.
+READ_ONLY_POSTS = {("POST", "/organizations/{organization_id}/subscription-payments/preview")}
+
+
 def test_every_changing_admin_route_has_an_expected_audit_action() -> None:
     routes = {
         (method, route.path)
@@ -60,7 +66,7 @@ def test_every_changing_admin_route_has_an_expected_audit_action() -> None:
         for method in route.methods
         if method in {"POST", "PUT", "PATCH", "DELETE"}
     }
-    assert routes == set(ADMIN_AUDIT_ACTIONS)
+    assert routes - READ_ONLY_POSTS == set(ADMIN_AUDIT_ACTIONS)
 
 
 # ------------------------------------------------------------------ helpers
