@@ -15,18 +15,22 @@ just stops growing until they settle. Losing a landlord's records over a failed
 card would be indefensible.
 """
 
+import calendar
 import enum
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.access import AccessSource, AccessState, today_nairobi
+from app.core.access import GRACE_AFTER_PAYMENT, NAIROBI, AccessSource, AccessState, today_nairobi
 from app.core.plans import Quote, price_for, quote
 from app.models.organization import Organization, SubscriptionPlan
 from app.models.subscription import (
@@ -56,12 +60,13 @@ GRACE_DAYS = 7
 MAX_ATTEMPTS = 3
 
 
-def _period_end(start: date, interval: BillingInterval) -> date:
+def _period_end(start: date, interval: BillingInterval, months: int = 1) -> date:
     """The last day covered by one period beginning on `start`.
 
     Month arithmetic by calendar, not by 30 days: a subscription started on the
     15th renews on the 15th. A start day with no counterpart in the next month
-    (the 31st) lands on that month's last day and stays there.
+    (the 31st) lands on that month's last day and stays there. `months` only
+    applies to monthly periods; a year is a year.
     """
     if interval == BillingInterval.ANNUAL:
         try:
@@ -69,15 +74,10 @@ def _period_end(start: date, interval: BillingInterval) -> date:
         except ValueError:  # 29 February
             return start.replace(year=start.year + 1, day=28) - timedelta(days=1)
 
-    month = start.month + 1
-    year = start.year + (month > 12)
-    month = month - 12 if month > 12 else month
-    day = start.day
-    while True:
-        try:
-            return date(year, month, day) - timedelta(days=1)
-        except ValueError:
-            day -= 1
+    year, month_index = divmod(start.year * 12 + start.month - 1 + months, 12)
+    month = month_index + 1
+    day = min(start.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day) - timedelta(days=1)
 
 
 async def get_subscription(db: AsyncSession, organization_id: uuid.UUID) -> Subscription | None:
@@ -639,3 +639,265 @@ async def cancel(db: AsyncSession, subscription: Subscription, actor: User) -> S
     await db.commit()
     await db.refresh(subscription)
     return subscription
+
+
+# ------------------------------------------------------- recorded by hand
+
+RUNNING_GIFT_MESSAGE = "The account is free of charge right now. End the gift before recording a payment."
+DUPLICATE_REFERENCE_MESSAGE = "That reference has already been recorded"
+_DIRECT_REFERENCE_INDEX = "ix_subscription_invoices_direct_reference"
+_METHODS = ("mpesa", "bank", "cash")
+
+
+@dataclass(frozen=True, slots=True)
+class DirectPaymentInput:
+    """What staff typed in for money received outside Paystack."""
+
+    plan: SubscriptionPlan
+    interval: BillingInterval
+    months: int  # monthly only: 1 to 12
+    amount: Decimal
+    method: str
+    reference: str | None
+    received_on: date
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentPreview:
+    """What recording the payment will do, worked out before anything is saved."""
+
+    period_start: date
+    period_end: date
+    access_until: date
+    grace_ends_on: date
+
+
+def _unprocessable(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+
+
+async def _check_and_plan(
+    db: AsyncSession, organization: Organization, data: DirectPaymentInput
+) -> tuple[PaymentPreview, str | None]:
+    """Refuse a payment that cannot be recorded, otherwise say what it would give.
+
+    One function serves the preview and the save, so what staff are shown is
+    what is stored. Returns the reference as it is kept: trimmed and upper case.
+    """
+    today = today_nairobi()
+    if await access_service.is_staff_organisation(db, organization.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="The staff organisation does not pay RentFlow"
+        )
+    if organization.access_source == AccessSource.GIFT and (
+        organization.access_until is None or organization.access_until >= today
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=RUNNING_GIFT_MESSAGE)
+
+    if data.plan == SubscriptionPlan.TRIAL:
+        raise _unprocessable("Choose a paid plan")
+    if data.method not in _METHODS:
+        raise _unprocessable("Choose how the money arrived")
+    if data.amount <= 0:
+        raise _unprocessable("The amount must be more than zero")
+    if data.amount >= Decimal("1000000000"):
+        raise _unprocessable("The amount is too large")
+    if data.received_on > today:
+        raise _unprocessable("The payment cannot be dated in the future")
+    if data.interval == BillingInterval.MONTHLY and not 1 <= data.months <= 12:
+        raise _unprocessable("Months must be between 1 and 12")
+
+    reference = (data.reference or "").strip().upper() or None
+    if reference is None and data.method != "cash":
+        raise _unprocessable("Enter the M-PESA code or bank reference")
+    if reference is not None and not 3 <= len(reference) <= 64:
+        raise _unprocessable("The reference must be 3 to 64 characters")
+    if reference is not None:
+        taken = await db.scalar(
+            select(SubscriptionInvoice.id).where(
+                SubscriptionInvoice.source == "direct",
+                SubscriptionInvoice.external_reference == reference,
+                SubscriptionInvoice.status != SubscriptionInvoiceStatus.VOID,
+            )
+        )
+        if taken is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_REFERENCE_MESSAGE)
+
+    # The new period begins after every day already held, so none is lost.
+    period_start = access_service.next_period_start(organization, today)
+    months = data.months if data.interval == BillingInterval.MONTHLY else 1
+    period_end = _period_end(period_start, data.interval, months)
+    access_until = max(organization.access_until or period_end, period_end)
+    preview = PaymentPreview(
+        period_start=period_start,
+        period_end=period_end,
+        access_until=access_until,
+        grace_ends_on=access_until + timedelta(days=GRACE_AFTER_PAYMENT),
+    )
+    return preview, reference
+
+
+async def preview_direct_payment(
+    db: AsyncSession, organization: Organization, data: DirectPaymentInput
+) -> PaymentPreview:
+    preview, _ = await _check_and_plan(db, organization, data)
+    return preview
+
+
+def _prior_access(organization: Organization, subscription: Subscription | None) -> dict[str, Any]:
+    """Everything a payment changes, so a void can put it back as it was."""
+    return {
+        "source": organization.access_source.name,
+        "until": str(organization.access_until) if organization.access_until else None,
+        "grace_days": organization.access_grace_days,
+        "plan": organization.subscription_plan.name,
+        "trial_ends_at": organization.trial_ends_at.isoformat() if organization.trial_ends_at else None,
+        "subscription": (
+            None
+            if subscription is None
+            else {
+                "plan": subscription.plan.name,
+                "interval": subscription.interval.name,
+                "status": subscription.status.name,
+                "amount": str(subscription.amount),
+                "period_start": str(subscription.current_period_start),
+                "period_end": str(subscription.current_period_end),
+                "next_billing_date": str(subscription.next_billing_date),
+                "cancelled_at": subscription.cancelled_at.isoformat() if subscription.cancelled_at else None,
+                "failed_attempts": subscription.failed_attempts,
+                "grace_ends_at": str(subscription.grace_ends_at) if subscription.grace_ends_at else None,
+            }
+        ),
+    }
+
+
+async def _lock_organization(db: AsyncSession, organization_id: uuid.UUID) -> Organization:
+    """Re-read the organisation under a row lock.
+
+    Two payments for one account must not both start from the same date, so they
+    take turns, and the second sees what the first left.
+    """
+    locked = await db.scalar(
+        select(Organization)
+        .where(Organization.id == organization_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    return locked
+
+
+async def record_direct_payment(
+    db: AsyncSession,
+    organization: Organization,
+    staff: User,
+    data: DirectPaymentInput,
+    request: Request | None = None,
+) -> SubscriptionInvoice:
+    """Book money received outside Paystack and give the account its days."""
+    organization = await _lock_organization(db, organization.id)
+    preview, reference = await _check_and_plan(db, organization, data)
+    amount = data.amount.quantize(Decimal("0.01"))
+
+    subscription = await db.scalar(
+        select(Subscription)
+        .where(Subscription.organization_id == organization.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    prior = _prior_access(organization, subscription)
+    before = {
+        "access_source": organization.access_source.value,
+        "access_until": organization.access_until,
+        "subscription_plan": organization.subscription_plan.value,
+    }
+
+    list_price = (
+        amount
+        if data.plan == SubscriptionPlan.ENTERPRISE
+        else price_for(data.plan, annual=data.interval == BillingInterval.ANNUAL)
+    )
+    if subscription is None:
+        subscription = Subscription(
+            organization_id=organization.id,
+            plan=data.plan,
+            interval=data.interval,
+            status=SubscriptionStatus.ACTIVE,
+            amount=list_price,
+            current_period_start=preview.period_start,
+            current_period_end=preview.period_end,
+            next_billing_date=preview.period_end + timedelta(days=1),
+        )
+        db.add(subscription)
+        await db.flush()
+    else:
+        subscription.plan = data.plan
+        subscription.interval = data.interval
+        subscription.amount = list_price
+        subscription.current_period_start = preview.period_start
+        subscription.current_period_end = preview.period_end
+        subscription.next_billing_date = preview.period_end + timedelta(days=1)
+    # Paying by hand ends automatic charging: whatever card was saved is forgotten.
+    subscription.paystack_authorization_code = None
+    subscription.card_last4 = None
+    subscription.card_brand = None
+    subscription.status = SubscriptionStatus.ACTIVE
+    subscription.cancelled_at = None
+    subscription.failed_attempts = 0
+    subscription.grace_ends_at = None
+
+    code = await reference_service.generate_reference(db, SubscriptionInvoice, organization.id, "SUB")
+    received = datetime(data.received_on.year, data.received_on.month, data.received_on.day, tzinfo=NAIROBI)
+    invoice = SubscriptionInvoice(
+        organization_id=organization.id,
+        subscription_id=subscription.id,
+        reference_code=code,
+        period_start=preview.period_start,
+        period_end=preview.period_end,
+        amount=amount,
+        plan=data.plan,
+        interval=data.interval,
+        status=SubscriptionInvoiceStatus.PAID,
+        paid_at=received,
+        source="direct",
+        method=data.method,
+        external_reference=reference,
+        received_on=data.received_on,
+        recorded_by_id=staff.id,
+        prior_access=prior,
+    )
+    db.add(invoice)
+
+    access_service.grant_paid(organization, until=preview.period_end)
+    organization.subscription_plan = data.plan
+    organization.trial_ends_at = None
+
+    after = {
+        "access_source": organization.access_source.value,
+        "access_until": organization.access_until,
+        "subscription_plan": organization.subscription_plan.value,
+    }
+    audit_service.record(
+        db,
+        organization_id=organization.id,
+        action="payment.recorded",
+        entity_type="subscription_invoice",
+        entity_id=invoice.id,
+        actor=staff,
+        summary=(
+            f"RentFlow staff recorded KES {amount} received by {data.method}"
+            f"{f' ({reference})' if reference else ''}: paid until {organization.access_until}"
+        ),
+        changes=audit_service.diff(before, after),
+        request=request,
+    )
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if _DIRECT_REFERENCE_INDEX not in str(exc.orig):
+            raise
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_REFERENCE_MESSAGE) from exc
+    await db.refresh(invoice)
+    return invoice
