@@ -725,8 +725,7 @@ async def _check_and_plan(
 
     # The new period begins after every day already held, so none is lost.
     period_start = access_service.next_period_start(organization, today)
-    months = data.months if data.interval == BillingInterval.MONTHLY else 1
-    period_end = _period_end(period_start, data.interval, months)
+    period_end = _period_end(period_start, data.interval, preview_months(data))
     access_until = max(organization.access_until or period_end, period_end)
     preview = PaymentPreview(
         period_start=period_start,
@@ -742,6 +741,10 @@ async def preview_direct_payment(
 ) -> PaymentPreview:
     preview, _ = await _check_and_plan(db, organization, data)
     return preview
+
+
+def preview_months(data: DirectPaymentInput) -> int:
+    return data.months if data.interval == BillingInterval.MONTHLY else 1
 
 
 def _prior_access(organization: Organization, subscription: Subscription | None) -> dict[str, Any]:
@@ -813,11 +816,11 @@ async def record_direct_payment(
         "subscription_plan": organization.subscription_plan.value,
     }
 
-    list_price = (
-        amount
-        if data.plan == SubscriptionPlan.ENTERPRISE
-        else price_for(data.plan, annual=data.interval == BillingInterval.ANNUAL)
-    )
+    if data.plan == SubscriptionPlan.ENTERPRISE:
+        # No list price: the subscription holds what one period costs, as received.
+        list_price = (amount / preview_months(data)).quantize(Decimal("0.01"))
+    else:
+        list_price = price_for(data.plan, annual=data.interval == BillingInterval.ANNUAL)
     if subscription is None:
         subscription = Subscription(
             organization_id=organization.id,
@@ -868,6 +871,7 @@ async def record_direct_payment(
         prior_access=prior,
     )
     db.add(invoice)
+    await db.flush()  # the audit entry below points at the invoice's id
 
     access_service.grant_paid(organization, until=preview.period_end)
     organization.subscription_plan = data.plan
@@ -881,7 +885,7 @@ async def record_direct_payment(
     audit_service.record(
         db,
         organization_id=organization.id,
-        action="payment.recorded",
+        action="subscription.payment_recorded",
         entity_type="subscription_invoice",
         entity_id=invoice.id,
         actor=staff,
@@ -924,6 +928,24 @@ async def latest_payment(db: AsyncSession, organization_id: uuid.UUID) -> Subscr
     )
     paid = list(rows)
     return max(paid, key=applied_at) if paid else None
+
+
+def reflects_payment(
+    organization: Organization, subscription: Subscription | None, invoice: SubscriptionInvoice
+) -> bool:
+    """Whether the account is still exactly as this payment left it.
+
+    Anything since (a card payment confirmed late, a cancellation, a gift) means
+    putting the account "back" would undo that too, so the void is refused.
+    """
+    return (
+        subscription is not None
+        and organization.access_source == AccessSource.PAYMENT
+        and organization.access_until == invoice.period_end
+        and organization.access_grace_days == GRACE_AFTER_PAYMENT
+        and subscription.status == SubscriptionStatus.ACTIVE
+        and subscription.current_period_end == invoice.period_end
+    )
 
 
 def _restore_subscription(subscription: Subscription, prior: dict[str, Any] | None) -> None:
@@ -979,10 +1001,16 @@ async def void_direct_payment(
     latest = await latest_payment(db, organization.id)
     if latest is None or latest.id != invoice.id:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Void the newer payment first")
-    if organization.access_source == AccessSource.GIFT:
+    subscription = await db.scalar(
+        select(Subscription)
+        .where(Subscription.id == invoice.subscription_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not reflects_payment(organization, subscription, invoice):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="The account has been given free access since. End the gift before voiding a payment.",
+            detail="The account has changed since this payment, so it cannot be voided",
         )
 
     prior = invoice.prior_access
@@ -999,12 +1027,6 @@ async def void_direct_payment(
         datetime.fromisoformat(prior["trial_ends_at"]) if prior["trial_ends_at"] else None
     )
 
-    subscription = await db.scalar(
-        select(Subscription)
-        .where(Subscription.id == invoice.subscription_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
     if subscription is not None:
         _restore_subscription(subscription, prior.get("subscription"))
 
@@ -1019,7 +1041,7 @@ async def void_direct_payment(
     audit_service.record(
         db,
         organization_id=organization.id,
-        action="payment.voided",
+        action="subscription.payment_voided",
         entity_type="subscription_invoice",
         entity_id=invoice.id,
         actor=staff,

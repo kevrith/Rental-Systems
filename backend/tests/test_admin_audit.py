@@ -30,8 +30,11 @@ ADMIN_AUDIT_ACTIONS: dict[tuple[str, str], str] = {
     ("PATCH", "/organizations/{organization_id}/plan"): "organization.plan_changed",
     ("POST", "/organizations/{organization_id}/gift"): "organization.gift_given",
     ("POST", "/organizations/{organization_id}/gift/end"): "organization.gift_ended",
-    ("POST", "/organizations/{organization_id}/subscription-payments"): "payment.recorded",
-    ("POST", "/organizations/{organization_id}/subscription-payments/{invoice_id}/void"): "payment.voided",
+    ("POST", "/organizations/{organization_id}/subscription-payments"): "subscription.payment_recorded",
+    (
+        "POST",
+        "/organizations/{organization_id}/subscription-payments/{invoice_id}/void",
+    ): "subscription.payment_voided",
     ("POST", "/organizations"): "organization.created",
     ("POST", "/organizations/{organization_id}/suspend"): "organization.suspended",
     ("POST", "/organizations/{organization_id}/reactivate"): "organization.reactivated",

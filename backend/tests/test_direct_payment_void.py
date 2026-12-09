@@ -182,6 +182,52 @@ async def test_a_payment_made_by_card_afterwards_blocks_the_void(owner: Actor, s
     assert refusal.detail == "Void the newer payment first"
 
 
+async def test_days_paid_through_paystack_since_are_never_voided_away(owner: Actor, staff: User, db) -> None:
+    organization = await set_access(db, owner, AccessSource.TRIAL, T + timedelta(10))
+    direct = await _record(db, organization, staff)
+    subscription = await db.scalar(
+        select(Subscription).where(Subscription.organization_id == organization.id)
+    )
+    assert subscription is not None
+    # A card payment that was paid earlier but only confirmed (and applied) now.
+    paid = SubscriptionInvoice(
+        organization_id=organization.id,
+        subscription_id=subscription.id,
+        reference_code=f"SUB-{uuid.uuid4().hex[:8]}",
+        period_start=direct.period_end + timedelta(1),
+        period_end=direct.period_end + timedelta(31),
+        amount=Decimal("2000.00"),
+        status=SubscriptionInvoiceStatus.PAID,
+        paid_at=datetime.now(UTC) - timedelta(hours=2),  # before the direct payment was entered
+    )
+    db.add(paid)
+    later_end = paid.period_end
+    organization.access_until = later_end
+    subscription.current_period_end = later_end
+    await db.commit()
+
+    refusal = await _refused(db, organization, staff, direct.id)
+
+    assert refusal.status_code == 409
+    assert organization.access_until == later_end
+
+
+async def test_a_customer_who_cancelled_since_keeps_the_cancellation(owner: Actor, staff: User, db) -> None:
+    organization = await organisation(db, owner)
+    invoice = await _record(db, organization, staff)
+    subscription = await db.scalar(
+        select(Subscription).where(Subscription.organization_id == organization.id)
+    )
+    assert subscription is not None
+    await subscription_service.cancel(db, subscription, staff)
+    await db.refresh(organization)
+
+    refusal = await _refused(db, organization, staff, invoice.id)
+
+    assert refusal.status_code == 409
+    assert organization.access_grace_days == 0
+
+
 async def test_a_payment_cannot_be_voided_twice(owner: Actor, staff: User, db) -> None:
     organization = await organisation(db, owner)
     invoice = await _record(db, organization, staff)
@@ -248,7 +294,7 @@ async def test_the_void_is_in_the_customers_log(owner: Actor, staff: User, db) -
 
     audit = await db.scalar(
         select(AuditLog).where(
-            AuditLog.organization_id == organization.id, AuditLog.action == "payment.voided"
+            AuditLog.organization_id == organization.id, AuditLog.action == "subscription.payment_voided"
         )
     )
     assert audit is not None

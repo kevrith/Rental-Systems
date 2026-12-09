@@ -62,6 +62,9 @@ export function RecordPaymentDialog({ org, onClose }: { org: OrgDetail; onClose:
     queryFn: () => internalApi.previewPayment(org.id, settled),
     enabled: filledIn && current,
     retry: false,
+    // Never an answer kept from earlier: the account may have moved since.
+    staleTime: 0,
+    gcTime: 0,
   })
 
   const save = useMutation({

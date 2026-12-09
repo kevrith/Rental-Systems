@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import request_session_id, require_platform_staff
-from app.core.access import NAIROBI, AccessState, grace_ends_on
+from app.core.access import NAIROBI, grace_ends_on
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.billing import Payment
@@ -454,7 +454,6 @@ async def list_payments(
             await db.execute(select(User.id, User.full_name).where(User.id.in_(staff_ids)))
         ).all():
             names[user_id] = full_name
-    free_now = organization.access_state == AccessState.GIFT
     return [
         _payment_read(
             invoice,
@@ -463,7 +462,8 @@ async def list_payments(
             can_void=latest is not None
             and invoice.id == latest.id
             and invoice.source == "direct"
-            and not free_now,
+            and invoice.status == SubscriptionInvoiceStatus.PAID
+            and subscription_service.reflects_payment(organization, invoice.subscription, invoice),
         )
         for invoice in invoices
     ]

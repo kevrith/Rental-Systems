@@ -69,7 +69,7 @@ async def test_preview_says_the_date_and_writes_nothing(staff: Actor, owner: Act
         )
     )
     assert rows == []
-    assert await _audit(db, "payment.recorded", owner) == []
+    assert await _audit(db, "subscription.payment_recorded", owner) == []
 
 
 async def test_record_then_list_then_void(staff: Actor, owner: Actor, db) -> None:
@@ -96,7 +96,7 @@ async def test_record_then_list_then_void(staff: Actor, owner: Actor, db) -> Non
     assert [row["id"] for row in listed.json()] == [payment["id"]]
     assert listed.json()[0]["can_void"] is True
 
-    entry = (await _audit(db, "payment.recorded", owner))[0]
+    entry = (await _audit(db, "subscription.payment_recorded", owner))[0]
     assert "6000.00" in entry.summary
     assert body["reference"] in entry.summary
 
@@ -108,7 +108,7 @@ async def test_record_then_list_then_void(staff: Actor, owner: Actor, db) -> Non
     assert after[0]["status"] == "void"
     assert after[0]["void_reason"] == "Wrong customer"
     assert after[0]["can_void"] is False
-    assert len(await _audit(db, "payment.voided", owner)) == 1
+    assert len(await _audit(db, "subscription.payment_voided", owner)) == 1
 
 
 async def test_only_the_latest_direct_payment_can_be_voided(staff: Actor, owner: Actor) -> None:

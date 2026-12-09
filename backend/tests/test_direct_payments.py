@@ -155,7 +155,20 @@ async def test_annual_and_enterprise(owner: Actor, staff: User, db) -> None:
     await db.refresh(organization)
     await db.refresh(subscription)
     assert organization.subscription_plan == SubscriptionPlan.ENTERPRISE
-    assert subscription.amount == Decimal("123456.00")  # what was received
+    assert subscription.amount == Decimal("123456.00")  # one month, as received
+
+
+async def test_an_enterprise_payment_for_several_months_is_kept_as_the_monthly_price(
+    owner: Actor, staff: User, db
+) -> None:
+    organization = await organisation(db, owner)
+    data = _input(plan=SubscriptionPlan.ENTERPRISE, months=3, amount=Decimal("30000.00"), method="bank")
+
+    await subscription_service.record_direct_payment(db, organization, staff, data)
+
+    subscription = await _subscription(db, organization)
+    assert subscription is not None
+    assert subscription.amount == Decimal("10000.00")
 
 
 async def test_the_saved_card_is_forgotten_and_never_charged(owner: Actor, staff: User, db) -> None:
@@ -372,10 +385,11 @@ async def test_what_is_kept_about_the_payment(owner: Actor, staff: User, db) -> 
 
     audit = await db.scalar(
         select(AuditLog).where(
-            AuditLog.organization_id == organization.id, AuditLog.action == "payment.recorded"
+            AuditLog.organization_id == organization.id, AuditLog.action == "subscription.payment_recorded"
         )
     )
     assert audit is not None
+    assert audit.entity_id == invoice.id
     assert "1900.50" in audit.summary
     assert "QK12AB34" in audit.summary
     assert audit.actor_name == staff.full_name

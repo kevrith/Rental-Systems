@@ -51,6 +51,7 @@ const server = setupServer(
 )
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterEach(() => {
+  client.clear()
   server.resetHandlers()
   previews = []
   saved = undefined
@@ -59,8 +60,10 @@ afterEach(() => {
 })
 afterAll(() => server.close())
 
+// The app keeps answers for 30 seconds; the date a payment would give must never be one of them.
+const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+
 function renderDialog(organization: OrgDetail = org, onClose = vi.fn()) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
   render(
     <QueryClientProvider client={client}>
       <RecordPaymentDialog org={organization} onClose={onClose} />
@@ -70,6 +73,27 @@ function renderDialog(organization: OrgDetail = org, onClose = vi.fn()) {
 }
 
 const amount = () => screen.getByLabelText(/amount received/i) as HTMLInputElement
+
+describe('Record payment: reopening the form', () => {
+  it('asks the server again instead of showing an answer it kept', async () => {
+    const user = userEvent.setup()
+    const first = render(
+      <QueryClientProvider client={client}>
+        <RecordPaymentDialog org={org} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    await user.type(screen.getByLabelText(/reference/i), 'QK12AB34')
+    await screen.findByText(/Paid until/)
+    first.unmount()
+    const asked = previews.length
+
+    renderDialog()
+    await user.type(screen.getByLabelText(/reference/i), 'QK12AB34')
+    await screen.findByText(/Paid until/)
+
+    expect(previews.length).toBeGreaterThan(asked)
+  })
+})
 
 describe('Record payment: the amount', () => {
   it('starts as the list price for the months chosen, and follows them', async () => {
