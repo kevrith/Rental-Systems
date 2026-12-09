@@ -282,6 +282,11 @@ class Settings(BaseSettings):
     WEBAUTHN_RP_ID: str = "localhost"
     WEBAUTHN_RP_NAME: str = "RentFlow"
     WEBAUTHN_ORIGIN: str = "http://localhost:5173"
+    # RentFlow's own staff reach every customer, so by default they cannot use
+    # the admin area without a passkey. Set false to make it their choice: staff
+    # who have not registered one sign in with a password alone, and anyone who
+    # has registered one is still asked for it.
+    ADMIN_PASSKEY_REQUIRED: bool = True
 
     @property
     def clamav_configured(self) -> bool:

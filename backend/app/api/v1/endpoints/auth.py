@@ -449,7 +449,11 @@ async def webauthn_delete_credential(
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
     await _assert_may_manage_passkeys(db, request, current_user)
-    if current_user.is_platform_staff and await staff_access_service.passkey_count(db, current_user) <= 1:
+    if (
+        settings.ADMIN_PASSKEY_REQUIRED
+        and current_user.is_platform_staff
+        and await staff_access_service.passkey_count(db, current_user) <= 1
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Add another passkey before removing your only one",

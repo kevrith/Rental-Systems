@@ -272,3 +272,71 @@ async def test_resetting_passkeys_removes_them_and_signs_out(owner: Actor, db) -
     )
     sessions = await db.scalars(select(UserSession).where(UserSession.user_id == user.id))
     assert all(session.revoked_at is not None for session in sessions)
+
+
+# ----------------------------------------------------- passkey not mandatory
+
+
+@pytest.fixture
+def passkey_optional(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "ADMIN_PASSKEY_REQUIRED", False)
+
+
+async def test_the_passkey_is_required_unless_the_setting_says_otherwise() -> None:
+    assert settings.ADMIN_PASSKEY_REQUIRED is True
+
+
+async def test_staff_without_a_passkey_reach_the_admin_area_when_it_is_optional(
+    owner: Actor, db, passkey_optional: None
+) -> None:
+    await _make_staff(db, owner)
+
+    assert (await owner.get(ADMIN)).status_code == 200
+    assert await _access(owner) == "ready"
+
+
+async def test_a_password_sign_in_is_enough_when_the_passkey_is_optional(
+    owner: Actor, client: AsyncClient, db, passkey_optional: None
+) -> None:
+    await _make_staff(db, owner)
+
+    challenge = await _password_step(client, owner)
+
+    assert challenge["delivery"] != "passkey"
+    assert challenge["webauthn_options"] is None
+
+
+async def test_a_revoked_session_is_still_refused_when_the_passkey_is_optional(
+    owner: Actor, db, passkey_optional: None
+) -> None:
+    await _make_staff(db, owner)
+    session = await db.scalar(select(UserSession).where(UserSession.user_id == uuid.UUID(owner.user["id"])))
+    session.revoked_at = datetime.now(UTC)
+    await db.commit()
+
+    assert (await owner.get(ADMIN)).status_code == 403
+
+
+async def test_a_passkey_once_registered_is_still_asked_for_when_it_is_optional(
+    owner: Actor, client: AsyncClient, db, passkey_optional: None
+) -> None:
+    key = await _staff_with_passkey(db, owner)
+
+    challenge = await _password_step(client, owner)
+    assert challenge["delivery"] == "passkey"
+
+    done = await _passkey_step(client, challenge, key)
+    assert done.status_code == 200, done.text
+
+
+async def test_the_last_passkey_can_be_removed_when_it_is_optional(
+    owner: Actor, db, passkey_optional: None
+) -> None:
+    await _make_staff(db, owner)
+    only = await register_passkey(owner, SoftAuthenticator())
+
+    removed = await owner.delete(f"/api/v1/auth/webauthn/credentials/{only}")
+
+    assert removed.status_code == 200, removed.text
+    assert (await owner.get(ADMIN)).status_code == 200
+    assert await _access(owner) == "ready"
