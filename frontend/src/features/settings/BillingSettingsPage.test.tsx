@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 import { organizationApi, subscriptionApi } from '@/api'
-import type { Subscription } from '@/api/types'
+import type { Subscription, SubscriptionInvoice } from '@/api/types'
 import { kes, shortDate } from '@/lib/format'
 
 import { BillingSettingsPage } from './BillingSettingsPage'
@@ -58,11 +58,12 @@ function renderPage(
   subscription: Subscription | null,
   organization: Record<string, unknown> = { access_state: 'paid', access_source: 'payment' },
   quotes = [quoteFor(3)],
+  invoices: SubscriptionInvoice[] = [],
 ) {
   vi.mocked(organizationApi.me).mockResolvedValue(organization)
   vi.mocked(subscriptionApi.quotes).mockResolvedValue(quotes)
   vi.mocked(subscriptionApi.current).mockResolvedValue(subscription)
-  vi.mocked(subscriptionApi.invoices).mockResolvedValue([])
+  vi.mocked(subscriptionApi.invoices).mockResolvedValue(invoices)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -214,5 +215,57 @@ describe('Billing: someone who pays by hand', () => {
     renderPage(byHand, { access_state: 'paid', access_source: 'payment' })
 
     expect(await screen.findByText('Active')).toBeInTheDocument()
+  })
+})
+
+function invoiceRow(changes: Partial<SubscriptionInvoice> = {}): SubscriptionInvoice {
+  return {
+    id: 'inv-1',
+    reference_code: 'SUB-0001',
+    period_start: '2026-12-01',
+    period_end: '2026-12-31',
+    amount: '2000.00',
+    status: 'paid',
+    attempts: 0,
+    paid_at: '2026-12-01T09:00:00Z',
+    failure_reason: null,
+    created_at: '2026-12-01T09:00:00Z',
+    source: 'paystack',
+    method: null,
+    external_reference: null,
+    ...changes,
+  }
+}
+
+describe('Billing history: payments made directly to RentFlow', () => {
+  it.each([
+    ['mpesa', 'Paid to RentFlow directly (M-PESA)'],
+    ['bank', 'Paid to RentFlow directly (bank)'],
+    ['cash', 'Paid to RentFlow directly (cash)'],
+  ] as const)('says how a %s payment arrived', async (method, label) => {
+    renderPage(starter, undefined, undefined, [
+      invoiceRow({ source: 'direct', method, external_reference: method === 'cash' ? null : 'QK12AB34' }),
+    ])
+
+    expect(await screen.findByText(label)).toBeInTheDocument()
+    if (method !== 'cash') expect(screen.getByText('QK12AB34')).toBeInTheDocument()
+  })
+
+  it('calls a voided payment cancelled by RentFlow, without a reason', async () => {
+    renderPage(starter, undefined, undefined, [
+      invoiceRow({ source: 'direct', method: 'mpesa', external_reference: 'QK12AB34', status: 'void' }),
+    ])
+
+    expect(await screen.findByText('Cancelled by RentFlow')).toBeInTheDocument()
+    expect(screen.queryByText('Paid to RentFlow directly (M-PESA)')).toBeNull()
+  })
+
+  it('still shows why a card payment failed', async () => {
+    renderPage(starter, undefined, undefined, [
+      invoiceRow({ status: 'failed', failure_reason: 'Insufficient funds' }),
+    ])
+
+    expect(await screen.findByText('Insufficient funds')).toBeInTheDocument()
+    expect(screen.queryByText(/Paid to RentFlow directly/)).toBeNull()
   })
 })

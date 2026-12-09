@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, CreditCard } from 'lucide-react'
 import { useState } from 'react'
 
 import { organizationApi, subscriptionApi } from '@/api'
-import type { BillingInterval, PlanQuote, Subscription } from '@/api/types'
+import type { BillingInterval, PlanQuote, Subscription, SubscriptionInvoice } from '@/api/types'
 import {
   Alert,
   Badge,
@@ -230,8 +230,16 @@ export function BillingSettingsPage() {
                               : 'neutral'
                         }
                       >
-                        {humanize(invoice.status)}
+                        {invoice.status === 'void' ? 'Cancelled by RentFlow' : humanize(invoice.status)}
                       </Badge>
+                      {invoice.source === 'direct' && invoice.status === 'paid' && (
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          {directLabel(invoice.method)}
+                          {invoice.external_reference && (
+                            <span className="ml-1 font-mono">{invoice.external_reference}</span>
+                          )}
+                        </p>
+                      )}
                       {invoice.failure_reason && (
                         <p className="mt-0.5 text-xs text-danger-600">{invoice.failure_reason}</p>
                       )}
@@ -245,6 +253,12 @@ export function BillingSettingsPage() {
       </Card>
     </div>
   )
+}
+
+const DIRECT_METHODS = { mpesa: 'M-PESA', bank: 'bank', cash: 'cash' } as const
+
+function directLabel(method: SubscriptionInvoice['method']): string {
+  return `Paid to RentFlow directly (${method ? DIRECT_METHODS[method] : 'other'})`
 }
 
 function CurrentPlan({

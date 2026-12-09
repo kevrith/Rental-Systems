@@ -2511,7 +2511,7 @@ export interface BankInstructions {
 
 export type BillingInterval = 'monthly' | 'annual'
 export type SubscriptionStatus = 'active' | 'past_due' | 'lapsed' | 'cancelled'
-export type SubscriptionInvoiceStatus = 'pending' | 'paid' | 'failed'
+export type SubscriptionInvoiceStatus = 'pending' | 'paid' | 'failed' | 'void'
 
 export interface PlanOption {
   id: 'starter' | 'professional' | 'business'
@@ -2557,6 +2557,10 @@ export interface SubscriptionInvoice {
   paid_at: string | null
   failure_reason: string | null
   created_at: string
+  /** "paystack", or "direct" for money RentFlow staff recorded by hand. */
+  source: 'paystack' | 'direct'
+  method: 'mpesa' | 'bank' | 'cash' | null
+  external_reference: string | null
 }
 
 export type MpesaCollectionMode = 'automated' | 'paybill' | 'manual'
