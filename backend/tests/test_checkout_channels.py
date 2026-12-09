@@ -8,11 +8,16 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.core.access import today_nairobi
 from app.core.config import settings
-from app.models.subscription import SubscriptionInvoice
+from app.models.organization import SubscriptionPlan
+from app.models.subscription import BillingInterval, SubscriptionInvoice
+from app.models.user import User
 from app.services import paystack_service, subscription_service
+from app.services.subscription_service import DirectPaymentInput
+from tests.access_helpers import organisation
 from tests.billing_helpers import saved_card_org
-from tests.conftest import Actor
+from tests.conftest import Actor, make_platform_staff
 from tests.test_paystack import SECRET_KEY
 from tests.test_quotes import _property_with_units
 
@@ -126,3 +131,42 @@ async def test_the_subscription_says_whether_it_renews_by_itself(owner: Actor, d
 
     body = (await owner.get("/api/v1/billing/subscription")).json()
     assert body["auto_renews"] is False
+
+
+# ---------------------------------------------------------------- history
+
+
+async def test_the_customers_history_shows_payments_made_directly(
+    owner: Actor, other_owner: Actor, db
+) -> None:
+    await make_platform_staff(db, other_owner)
+    staff = await db.get(User, uuid.UUID(other_owner.user["id"]))
+    organization = await organisation(db, owner)
+    reference = f"QK{uuid.uuid4().hex[:8].upper()}"
+    payment = DirectPaymentInput(
+        plan=SubscriptionPlan.STARTER,
+        interval=BillingInterval.MONTHLY,
+        months=1,
+        amount=Decimal("2000.00"),
+        method="mpesa",
+        reference=reference,
+        received_on=today_nairobi(),
+    )
+    invoice = await subscription_service.record_direct_payment(db, organization, staff, payment)
+
+    rows = (await owner.get("/api/v1/billing/subscription/invoices")).json()
+    row = next(r for r in rows if r["id"] == str(invoice.id))
+    assert (row["source"], row["method"], row["external_reference"], row["status"]) == (
+        "direct",
+        "mpesa",
+        reference,
+        "paid",
+    )
+    assert row["failure_reason"] is None
+
+    await subscription_service.void_direct_payment(db, organization, staff, invoice.id, "Wrong customer")
+    rows = (await owner.get("/api/v1/billing/subscription/invoices")).json()
+    row = next(r for r in rows if r["id"] == str(invoice.id))
+    assert row["status"] == "void"
+    assert "void_reason" not in row  # the staff's note is not for the customer
+    assert "recorded_by_id" not in row

@@ -68,6 +68,10 @@ class SubscriptionInvoiceRead(BaseModel):
     paid_at: datetime | None
     failure_reason: str | None
     created_at: datetime
+    # "paystack", or "direct" for money RentFlow staff recorded by hand.
+    source: str
+    method: str | None
+    external_reference: str | None
 
 
 class CheckoutRequest(BaseModel):
