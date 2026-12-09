@@ -901,3 +901,133 @@ async def record_direct_payment(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DUPLICATE_REFERENCE_MESSAGE) from exc
     await db.refresh(invoice)
     return invoice
+
+
+def _applied_at(invoice: SubscriptionInvoice) -> datetime:
+    """When a payment took effect on the account, which decides what came last.
+
+    A payment recorded by hand is dated by when it was received, which can be
+    days ago, so it is ordered by when it was entered instead.
+    """
+    if invoice.source == "direct":
+        return invoice.created_at
+    return invoice.paid_at or invoice.created_at
+
+
+async def latest_payment(db: AsyncSession, organization_id: uuid.UUID) -> SubscriptionInvoice | None:
+    """The payment that last changed the account's days: the only one a void may undo."""
+    rows = await db.scalars(
+        select(SubscriptionInvoice).where(
+            SubscriptionInvoice.organization_id == organization_id,
+            SubscriptionInvoice.status == SubscriptionInvoiceStatus.PAID,
+        )
+    )
+    paid = list(rows)
+    return max(paid, key=_applied_at) if paid else None
+
+
+def _restore_subscription(subscription: Subscription, prior: dict[str, Any] | None) -> None:
+    if prior is None:
+        # The payment created this subscription; nothing is being paid now.
+        subscription.status = SubscriptionStatus.CANCELLED
+        subscription.cancelled_at = datetime.now(UTC)
+        return
+    subscription.plan = SubscriptionPlan[prior["plan"]]
+    subscription.interval = BillingInterval[prior["interval"]]
+    subscription.status = SubscriptionStatus[prior["status"]]
+    subscription.amount = Decimal(prior["amount"])
+    subscription.current_period_start = date.fromisoformat(prior["period_start"])
+    subscription.current_period_end = date.fromisoformat(prior["period_end"])
+    subscription.next_billing_date = date.fromisoformat(prior["next_billing_date"])
+    subscription.cancelled_at = (
+        datetime.fromisoformat(prior["cancelled_at"]) if prior["cancelled_at"] else None
+    )
+    subscription.failed_attempts = prior["failed_attempts"]
+    subscription.grace_ends_at = (
+        date.fromisoformat(prior["grace_ends_at"]) if prior["grace_ends_at"] else None
+    )
+    # A card forgotten when the payment was recorded is not brought back: the
+    # customer saves it again, so nothing is charged that they did not just agree to.
+
+
+async def void_direct_payment(
+    db: AsyncSession,
+    organization: Organization,
+    staff: User,
+    invoice_id: uuid.UUID,
+    reason: str,
+    request: Request | None = None,
+) -> None:
+    """Take back the latest payment recorded by hand and restore the account to before it."""
+    organization = await _lock_organization(db, organization.id)
+    invoice = await db.scalar(
+        select(SubscriptionInvoice)
+        .where(SubscriptionInvoice.id == invoice_id, SubscriptionInvoice.organization_id == organization.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
+    if invoice.source != "direct":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Only a payment recorded by hand can be voided"
+        )
+    if invoice.status != SubscriptionInvoiceStatus.PAID or invoice.prior_access is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="That payment has already been voided"
+        )
+    latest = await latest_payment(db, organization.id)
+    if latest is None or latest.id != invoice.id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Void the newer payment first")
+    if organization.access_source == AccessSource.GIFT:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The account has been given free access since. End the gift before voiding a payment.",
+        )
+
+    prior = invoice.prior_access
+    before = {
+        "access_source": organization.access_source.value,
+        "access_until": organization.access_until,
+        "subscription_plan": organization.subscription_plan.value,
+    }
+    organization.access_source = AccessSource[prior["source"]]
+    organization.access_until = date.fromisoformat(prior["until"]) if prior["until"] else None
+    organization.access_grace_days = prior["grace_days"]
+    organization.subscription_plan = SubscriptionPlan[prior["plan"]]
+    organization.trial_ends_at = (
+        datetime.fromisoformat(prior["trial_ends_at"]) if prior["trial_ends_at"] else None
+    )
+
+    subscription = await db.scalar(
+        select(Subscription)
+        .where(Subscription.id == invoice.subscription_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if subscription is not None:
+        _restore_subscription(subscription, prior.get("subscription"))
+
+    invoice.status = SubscriptionInvoiceStatus.VOID
+    invoice.voided_at = datetime.now(UTC)
+    invoice.void_reason = reason
+    after = {
+        "access_source": organization.access_source.value,
+        "access_until": organization.access_until,
+        "subscription_plan": organization.subscription_plan.value,
+    }
+    audit_service.record(
+        db,
+        organization_id=organization.id,
+        action="payment.voided",
+        entity_type="subscription_invoice",
+        entity_id=invoice.id,
+        actor=staff,
+        summary=(
+            f"RentFlow staff cancelled the KES {invoice.amount} payment"
+            f"{f' ({invoice.external_reference})' if invoice.external_reference else ''}: {reason}"
+        ),
+        changes=audit_service.diff(before, after),
+        request=request,
+    )
+    await db.commit()
