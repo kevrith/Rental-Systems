@@ -58,7 +58,7 @@ export function RecordPaymentDialog({ org, onClose }: { org: OrgDetail; onClose:
   const settled = JSON.parse(settledKey) as PaymentRequestBody
   const current = settledKey === bodyKey
   const preview = useQuery({
-    queryKey: ['internal', 'organizations', org.id, 'payment-preview', settled] as const,
+    queryKey: ['internal', 'payment-preview', org.id, settled] as const,
     queryFn: () => internalApi.previewPayment(org.id, settled),
     enabled: filledIn && current,
     retry: false,

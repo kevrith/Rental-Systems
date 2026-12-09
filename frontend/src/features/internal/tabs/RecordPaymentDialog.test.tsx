@@ -177,6 +177,20 @@ describe('Record payment: saving', () => {
     await expect.poll(() => onClose).toHaveBeenCalled()
   })
 
+  it('does not ask again what the payment would give once it has been saved', async () => {
+    // Asked again, the server would answer that the reference is already recorded.
+    const user = userEvent.setup()
+    const onClose = renderDialog()
+    await user.type(screen.getByLabelText(/reference/i), 'QK12AB34')
+    await screen.findByText(/Paid until/)
+    const asked = previews.length
+
+    await user.click(screen.getByRole('button', { name: 'Record payment' }))
+    await expect.poll(() => onClose).toHaveBeenCalled()
+
+    expect(previews).toHaveLength(asked)
+  })
+
   it('needs no reference for cash', async () => {
     const user = userEvent.setup()
     renderDialog()
