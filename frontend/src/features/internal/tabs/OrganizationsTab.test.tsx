@@ -142,3 +142,21 @@ describe('free access on the organisations screen', () => {
     expect(screen.queryByRole('option', { name: 'Free' })).toBeNull()
   })
 })
+
+describe('recording a payment from the organisations screen', () => {
+  it('is offered on an ordinary account and opens the form', async () => {
+    const user = userEvent.setup()
+    renderTab()
+
+    await user.click(within(await row('Acacia Rentals')).getByRole('button', { name: 'Record payment' }))
+
+    expect(screen.getByRole('heading', { name: /record a payment from acacia rentals/i })).toBeInTheDocument()
+  })
+
+  it('is not offered while the account has free access, or on the staff organisation', async () => {
+    renderTab()
+
+    expect(within(await row('Baobab Homes')).queryByRole('button', { name: 'Record payment' })).toBeNull()
+    expect(within(await row('RentFlow Platform')).queryByRole('button', { name: 'Record payment' })).toBeNull()
+  })
+})

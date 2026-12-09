@@ -107,6 +107,7 @@ import type {
   PlanQuote,
   Subscription,
   SubscriptionInvoice,
+  SubscriptionPayment,
   PortfolioDashboard,
   Property,
   PropertySummary,
@@ -178,6 +179,8 @@ import type {
   ApprovalRequestStatus,
   PlatformStats,
   OrgDetail,
+  PaymentPreview,
+  PaymentRequestBody,
   PlatformUser,
   AuditLogEntry,
 } from './types'
@@ -1193,6 +1196,14 @@ export const internalApi = {
     post<void>(`/internal/organizations/${organizationId}/gift`, body),
   endGift: (organizationId: string, body: { reason: string }) =>
     post<void>(`/internal/organizations/${organizationId}/gift/end`, body),
+  previewPayment: (organizationId: string, body: PaymentRequestBody) =>
+    post<PaymentPreview>(`/internal/organizations/${organizationId}/subscription-payments/preview`, body),
+  recordPayment: (organizationId: string, body: PaymentRequestBody) =>
+    post<SubscriptionPayment>(`/internal/organizations/${organizationId}/subscription-payments`, body),
+  payments: (organizationId: string) =>
+    get<SubscriptionPayment[]>(`/internal/organizations/${organizationId}/subscription-payments`),
+  voidPayment: (organizationId: string, invoiceId: string, body: { reason: string }) =>
+    post<void>(`/internal/organizations/${organizationId}/subscription-payments/${invoiceId}/void`, body),
   updateOrganizationPlan: (organizationId: string, plan: string) =>
     patch<{ organization_id: string; plan: string }>(`/internal/organizations/${organizationId}/plan`, {
       plan,

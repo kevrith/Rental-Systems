@@ -33,6 +33,11 @@ export function shortDate(value: string | Date | null | undefined): string {
   return date ? format(date, 'd MMM yyyy') : '—'
 }
 
+/** Today's date in Nairobi as `2026-09-03`, whatever the browser's own timezone is. */
+export function todayInNairobi(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date())
+}
+
 /** `2026-09-03T12:04:00Z` -> `3 Sep 2026, 15:04`. */
 export function dateTime(value: string | Date | null | undefined): string {
   const date = toDate(value)

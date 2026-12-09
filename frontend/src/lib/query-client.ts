@@ -177,6 +177,7 @@ export const queryKeys = {
   internalPlatformStats: ['internal', 'platform-stats'] as const,
   internalUsers: (params?: object) => ['internal', 'users', params] as const,
   internalOrganizationHealth: (id: string) => ['internal', 'organizations', id, 'health'] as const,
+  internalOrganizationPayments: (id: string) => ['internal', 'organizations', id, 'payments'] as const,
   internalSuspension: (id: string) => ['internal', 'organizations', id, 'suspension'] as const,
   internalBreachDashboard: ['internal', 'breaches', 'dashboard'] as const,
   internalBreaches: (openOnly?: boolean) => ['internal', 'breaches', openOnly] as const,

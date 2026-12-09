@@ -266,7 +266,7 @@ export interface Payment {
   tenancy_id: string
   invoice_id: string | null
   amount: string
-  method: PaymentMethod
+  method: DirectPaymentMethod
   status: PaymentStatus
   mpesa_receipt: string | null
   /** A code the tenant sent that nobody has accepted yet. */
@@ -2281,6 +2281,45 @@ export interface OrgDetail {
   unit_count: number
   tenant_count: number
   user_count: number
+}
+
+export type DirectPaymentMethod = 'mpesa' | 'bank' | 'cash'
+
+export interface PaymentRequestBody {
+  plan: string
+  interval: BillingInterval
+  /** Monthly only; a year is a year. */
+  months: number
+  amount: string
+  method: DirectPaymentMethod
+  reference: string | null
+  received_on: string
+}
+
+/** What recording a payment would give the account, worked out before saving. */
+export interface PaymentPreview {
+  period_start: string
+  period_end: string
+  access_until: string
+  grace_ends_on: string
+}
+
+/** One payment RentFlow has received for an account, for the admin screen. */
+export interface SubscriptionPayment {
+  id: string
+  reference_code: string
+  source: 'paystack' | 'direct'
+  method: DirectPaymentMethod | null
+  external_reference: string | null
+  amount: string
+  plan: string | null
+  period_start: string
+  period_end: string
+  received_on: string | null
+  status: SubscriptionInvoiceStatus
+  void_reason: string | null
+  recorded_by_name: string | null
+  can_void: boolean
 }
 
 export interface PlatformUser {

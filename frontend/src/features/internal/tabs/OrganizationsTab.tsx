@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   CreditCard,
+  Banknote,
   Gift,
   Plus,
   Search,
@@ -45,6 +46,8 @@ import { accessLabel, hasRunningGift } from '@/lib/access'
 import { errorMessage, humanize, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 import { GiftDialog } from './GiftDialog'
+import { OrganizationPayments } from './OrganizationPayments'
+import { RecordPaymentDialog } from './RecordPaymentDialog'
 import { OrgDetailDrawer } from './OrgDetailDrawer'
 
 const PLAN_TONE: Record<string, 'neutral' | 'info' | 'brand' | 'success' | 'warn' | 'danger'> = {
@@ -65,6 +68,7 @@ export function OrganizationsTab() {
   const [suspendTarget, setSuspendTarget] = useState<OrgDetail | null>(null)
   const [planTarget, setPlanTarget] = useState<OrgDetail | null>(null)
   const [giftTarget, setGiftTarget] = useState<OrgDetail | null>(null)
+  const [paymentTarget, setPaymentTarget] = useState<OrgDetail | null>(null)
   const [drillTarget, setDrillTarget] = useState<OrgDetail | null>(null)
   const [drillTab, setDrillTab] = useState<'units' | 'tenants' | 'payments' | 'demo'>('units')
   const [creating, setCreating] = useState(false)
@@ -241,6 +245,17 @@ export function OrganizationsTab() {
                               {hasRunningGift(row) ? 'End gift' : 'Gift'}
                             </Button>
                           )}
+                          {!row.is_staff_organization && !hasRunningGift(row) && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="whitespace-nowrap"
+                              icon={<Banknote className="h-3.5 w-3.5 shrink-0" />}
+                              onClick={() => setPaymentTarget(row)}
+                            >
+                              Record payment
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"
@@ -305,6 +320,11 @@ export function OrganizationsTab() {
                               )}
                             </div>
                           </div>
+                          {!row.is_staff_organization && (
+                            <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-700">
+                              <OrganizationPayments org={row} />
+                            </div>
+                          )}
                         </td>
                       </tr>
                     )}
@@ -332,6 +352,9 @@ export function OrganizationsTab() {
         <SuspendDialog org={suspendTarget} onClose={() => setSuspendTarget(null)} />
       )}
       {giftTarget && <GiftDialog org={giftTarget} onClose={() => setGiftTarget(null)} />}
+      {paymentTarget && (
+        <RecordPaymentDialog org={paymentTarget} onClose={() => setPaymentTarget(null)} />
+      )}
       {planTarget && (
         <PlanDialog org={planTarget} onClose={() => setPlanTarget(null)} />
       )}
