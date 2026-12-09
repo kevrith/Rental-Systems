@@ -142,6 +142,7 @@ export function OrganizationsTab() {
       ) : (
         <Card>
           <CardBody className="overflow-x-auto p-0">
+            <div className="@container">
             <Table>
               <thead>
                 <tr>
@@ -278,7 +279,9 @@ export function OrganizationsTab() {
 
                     {expanded === row.id && (
                       <tr key={`${row.id}-expand`}>
-                        <td colSpan={10} className="bg-slate-50 px-6 py-4 dark:bg-slate-800/40">
+                        <td colSpan={10} className="bg-slate-50 p-0 dark:bg-slate-800/40">
+                          {/* As wide as the card, not the table: kept in view when the table scrolls sideways. */}
+                          <div className="sticky left-0 w-[100cqw] px-6 py-4">
                           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div className="space-y-1 text-sm">
                               <p className="font-semibold text-slate-700 dark:text-slate-300">
@@ -325,6 +328,7 @@ export function OrganizationsTab() {
                               <OrganizationPayments org={row} />
                             </div>
                           )}
+                          </div>
                         </td>
                       </tr>
                     )}
@@ -332,6 +336,7 @@ export function OrganizationsTab() {
                 ))}
               </tbody>
             </Table>
+            </div>
           </CardBody>
         </Card>
       )}
