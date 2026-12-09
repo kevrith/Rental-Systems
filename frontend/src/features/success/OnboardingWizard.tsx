@@ -8,7 +8,7 @@ import type { OnboardingProgress } from '@/api/types'
 import { Confetti } from '@/components/Confetti'
 import { Button, Dialog } from '@/components/ui'
 import { queryKeys } from '@/lib/query-client'
-import { useHasPermission } from '@/store/auth-store'
+import { useAuthStore, useHasPermission } from '@/store/auth-store'
 
 const STEPS: {
   key: keyof Omit<OnboardingProgress, 'dismissed_at' | 'completed_at'>
@@ -54,11 +54,34 @@ const STEPS: {
   },
 ]
 
+// The checklist opens by itself once per person per browser. After that the
+// "Setup guide" button is the way back in, so a reload never puts it over the
+// page again. Storage can be blocked (private mode); then it falls back to
+// opening once per page load, as before.
+const seenKey = (userId: string) => `rentflow-onboarding-seen:${userId}`
+
+function hasSeen(userId: string): boolean {
+  try {
+    return localStorage.getItem(seenKey(userId)) !== null
+  } catch {
+    return false
+  }
+}
+
+function markSeen(userId: string) {
+  try {
+    localStorage.setItem(seenKey(userId), '1')
+  } catch {
+    // Not remembering it only means it may open again on the next load.
+  }
+}
+
 /** First-login setup wizard (US-089). Steps are marked done by hand from this
  * checklist rather than auto-detected from other screens — accurate and far
  * simpler than teaching five unrelated flows about onboarding state. */
 export function OnboardingWizard() {
   const canManage = useHasPermission('onboarding:manage')
+  const userId = useAuthStore((state) => state.user?.id)
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [justCompleted, setJustCompleted] = useState(false)
@@ -72,10 +95,12 @@ export function OnboardingWizard() {
   })
 
   useEffect(() => {
-    if (!progress.data || openedOnceRef.current) return
+    if (!progress.data || !userId || openedOnceRef.current) return
     openedOnceRef.current = true
-    if (!progress.data.dismissed_at && !progress.data.completed_at) setOpen(true)
-  }, [progress.data])
+    if (progress.data.dismissed_at || progress.data.completed_at || hasSeen(userId)) return
+    markSeen(userId)
+    setOpen(true)
+  }, [progress.data, userId])
 
   const markStep = useMutation({
     mutationFn: (step: string) => customerSuccessApi.markOnboardingStep(step),
@@ -133,7 +158,7 @@ export function OnboardingWizard() {
               Don't show this again
             </Button>
             <Button size="sm" onClick={() => setOpen(false)}>
-              Close
+              Not now
             </Button>
           </div>
         }
