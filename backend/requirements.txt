@@ -30,7 +30,7 @@ celery==5.4.0
 # 6.1.0 or later") -- which crashed the embedded worker and, with it, the whole
 # Render container. 5.6.2 works with redis 5.2.1. Move kombu and redis together.
 kombu==5.6.2
-redis==5.2.1
+redis==8.2.0
 httpx==0.28.1
 jinja2==3.1.6
 # 68.0 fixes CVE-2025-68616, an SSRF reachable from HTML handed to the
@@ -40,18 +40,18 @@ weasyprint==70.0
 segno==1.6.1
 # Excel import/export for bulk onboarding and data migration (US-072, US-076, US-077).
 openpyxl==3.1.5
-pyarrow==25.0.1
+pyarrow==26.0.1
 boto3==1.43.89
 pywebpush==2.0.0
 resend==2.10.0
 # AI lease analysis (US-096).
-anthropic==1.4.0
+anthropic==2.17.0
 # Virus scanning on upload (Sprint 25, US-105) — talks to a clamd daemon.
 clamd==1.0.2
 # WebAuthn / biometric login (Sprint 25, US-108).
-webauthn==2.6.0
+webauthn==3.0.1
 # Error tracking (Sprint 26). Inert without SENTRY_DSN.
-sentry-sdk[fastapi,celery,sqlalchemy]==2.20.0
+sentry-sdk[fastapi,celery,sqlalchemy]==3.0.2
 # Distributed tracing (Sprint 26). Inert without OTEL_EXPORTER_OTLP_ENDPOINT.
 # These move in lockstep: opentelemetry-sdk X.Y.Z pins opentelemetry-api to the
 # exact same version, and every instrumentation package pins
