@@ -10,8 +10,8 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, Enum, ForeignKey, Integer, Numeric, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, Index, Integer, Numeric, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -43,6 +43,8 @@ class SubscriptionInvoiceStatus(str, enum.Enum):
     PENDING = "pending"
     PAID = "paid"
     FAILED = "failed"
+    # A payment recorded by hand that staff took back. Kept, never deleted.
+    VOID = "void"
 
 
 class Subscription(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -109,6 +111,16 @@ class Subscription(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class SubscriptionInvoice(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "subscription_invoices"
+    __table_args__ = (
+        # The same M-PESA or bank reference is never booked twice. A voided one is
+        # free again, so a payment recorded wrongly can be recorded properly.
+        Index(
+            "ix_subscription_invoices_direct_reference",
+            "external_reference",
+            unique=True,
+            postgresql_where=text("source = 'direct' AND status <> 'VOID'"),
+        ),
+    )
 
     reference_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     subscription_id: Mapped[uuid.UUID] = mapped_column(
@@ -142,5 +154,23 @@ class SubscriptionInvoice(OrgScopedMixin, UUIDPrimaryKeyMixin, TimestampMixin, B
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # "paystack" for everything the customer paid through the checkout or the
+    # saved card; "direct" for money staff recorded by hand (M-PESA, bank, cash).
+    source: Mapped[str] = mapped_column(
+        String(16), default="paystack", server_default="paystack", nullable=False
+    )
+    method: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # The M-PESA code or bank reference the money arrived under.
+    external_reference: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    received_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    recorded_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What the account held just before this payment (source, until, grace_days,
+    # plan), so a void can put it back exactly.
+    prior_access: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     subscription: Mapped["Subscription"] = relationship(back_populates="invoices")
