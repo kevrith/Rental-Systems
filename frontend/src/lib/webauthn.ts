@@ -15,12 +15,30 @@ export const PASSKEY_UNSUPPORTED =
 const PASSKEY_WRONG_ADDRESS =
   'Passkeys do not work on this web address. Open RentFlow on its main address and try again.'
 
+const PASSKEY_ALREADY_HERE =
+  'This device or password manager already has a passkey for your account. Choose a different one, such as your phone or a security key.'
+
+const PASSKEY_PROMPT_CLOSED =
+  'The passkey prompt was cancelled or timed out. Try again, and choose your phone if this device has no passkey.'
+
 /**
- * A message for the one failure whose own text helps nobody: a passkey belongs
- * to one domain, and on any other the browser refuses with `SecurityError`.
+ * A plain message for the browser failures whose own text helps nobody. A
+ * passkey belongs to one domain, and on any other the browser refuses with
+ * `SecurityError`; registering where the account already has one fails with
+ * `InvalidStateError`; closing the prompt is `NotAllowedError`. Anything else
+ * is left to the caller, so a real server message is never hidden.
  */
-export function passkeyAddressError(error: unknown): string | null {
-  return (error as { name?: string })?.name === 'SecurityError' ? PASSKEY_WRONG_ADDRESS : null
+export function passkeyErrorMessage(error: unknown): string | null {
+  switch ((error as { name?: string } | null | undefined)?.name) {
+    case 'SecurityError':
+      return PASSKEY_WRONG_ADDRESS
+    case 'InvalidStateError':
+      return PASSKEY_ALREADY_HERE
+    case 'NotAllowedError':
+      return PASSKEY_PROMPT_CLOSED
+    default:
+      return null
+  }
 }
 
 export function isWebauthnSupported(): boolean {

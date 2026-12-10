@@ -43,7 +43,7 @@ import {
 import { cn } from '@/lib/cn'
 import { dateTime, errorMessage, humanize, relative } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
-import { createPasskey, isWebauthnSupported, passkeyAddressError } from '@/lib/webauthn'
+import { createPasskey, isWebauthnSupported, passkeyErrorMessage } from '@/lib/webauthn'
 import { useAuthStore } from '@/store/auth-store'
 
 const SECURITY_POLICY_ROLES: { value: string; label: string }[] = [
@@ -198,7 +198,7 @@ export function ProfileSettings() {
             hint="Changing this needs a fresh SMS verification."
           >
             <div className="flex items-center gap-2">
-              <Input value={phone} onChange={(event) => setPhone(event.target.value)} />
+              <Input aria-label="Phone number" value={phone} onChange={(event) => setPhone(event.target.value)} />
               {user.is_phone_verified ? (
                 <Badge tone="success">Verified</Badge>
               ) : (
@@ -209,7 +209,7 @@ export function ProfileSettings() {
 
           <Field label="Email">
             <div className="flex items-center gap-2">
-              <Input value={user.email} disabled readOnly />
+              <Input aria-label="Email" value={user.email} disabled readOnly />
               {user.is_email_verified ? (
                 <Badge tone="success">Verified</Badge>
               ) : (
@@ -656,7 +656,7 @@ export function PasskeysCard({ onRegistered }: { onRegistered?: () => void } = {
       onRegistered?.()
     } catch (registerError) {
       setError(
-        passkeyAddressError(registerError) ??
+        passkeyErrorMessage(registerError) ??
           errorMessage(registerError, 'Could not register this passkey.'),
       )
     } finally {

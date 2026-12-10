@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
-import { AlertCircle, Fingerprint, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Fingerprint } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router-dom'
@@ -14,7 +14,7 @@ import {
   PASSKEY_UNSUPPORTED,
   getPasskeyAssertion,
   isWebauthnSupported,
-  passkeyAddressError,
+  passkeyErrorMessage,
 } from '@/lib/webauthn'
 import { useAuthStore } from '@/store/auth-store'
 
@@ -155,7 +155,7 @@ export function LoginPage() {
       const fallback = challenge.passkeyOnly
         ? 'Passkey sign-in failed. Try again.'
         : 'Passkey sign-in failed. Use your sign-in code instead.'
-      setServerError(passkeyAddressError(error) ?? errorMessage(error, fallback))
+      setServerError(passkeyErrorMessage(error) ?? errorMessage(error, fallback))
     } finally {
       setPasskeyPending(false)
     }
@@ -369,10 +369,6 @@ export function LoginPage() {
           Log in
         </Button>
 
-        <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          Protected by two-factor authentication
-        </p>
       </form>
 
       {GOOGLE_CLIENT_ID && (
