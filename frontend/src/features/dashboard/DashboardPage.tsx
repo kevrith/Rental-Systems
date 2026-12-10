@@ -65,6 +65,18 @@ export function DashboardPage() {
 
   const firstName = user?.full_name?.split(' ')[0] ?? 'there'
 
+  // Notices about the work, not the money. They sit below the headline figures
+  // so that on a phone the first screen answers "how is rent doing".
+  const operations = (
+    <>
+      <OpenMaintenanceCard className="mb-6" />
+
+      <div className="mb-6 empty:mb-0">
+        <InspectionComplianceWidget />
+      </div>
+    </>
+  )
+
   return (
     <div>
       <PageHeader
@@ -74,11 +86,7 @@ export function DashboardPage() {
 
       <PhoneVerificationBanner />
 
-      <OpenMaintenanceCard className="mb-6" />
-
-      <div className="mb-6 empty:mb-0">
-        <InspectionComplianceWidget />
-      </div>
+      {!canSeeFinancials && operations}
 
       {portfolio.data?.stats.total_properties === 0 && (
         <Card className="mb-6">
@@ -99,18 +107,24 @@ export function DashboardPage() {
       {canSeeFinancials && (
         <>
           {financial.isPending ? (
-            <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="h-24" />
-              ))}
-            </div>
+            <>
+              <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Skeleton key={index} className="h-24" />
+                ))}
+              </div>
+              {operations}
+            </>
           ) : financial.isError ? (
-            <Alert tone="danger" className="mb-6" title="Could not load your financials">
-              {errorMessage(financial.error)}
-            </Alert>
+            <>
+              <Alert tone="danger" className="mb-6" title="Could not load your financials">
+                {errorMessage(financial.error)}
+              </Alert>
+              {operations}
+            </>
           ) : financial.data ? (
             <>
-              <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard
                   label="Expected this month"
                   value={kes(financial.data.expected_rent, { compact: true })}
@@ -141,6 +155,8 @@ export function DashboardPage() {
               </div>
 
               <AttentionRow attention={financial.data.attention} />
+
+              {operations}
 
               <div className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
