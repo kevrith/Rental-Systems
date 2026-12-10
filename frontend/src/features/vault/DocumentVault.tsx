@@ -30,6 +30,7 @@ import {
   Textarea,
 } from '@/components/ui'
 import { fileSize } from '@/features/vault/file-size'
+import { StorageWarning } from '@/features/vault/StorageWarning'
 import { API_BASE_URL } from '@/lib/api-client'
 import { dateTime, errorMessage, humanize } from '@/lib/format'
 import { SCAN_COMPRESSION, compressImage } from '@/lib/image-compression'
@@ -245,6 +246,7 @@ export function DocumentVault({
 
   return (
     <div className="space-y-4">
+      <StorageWarning />
       {error && <Alert tone="danger">{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
 
