@@ -105,6 +105,8 @@ import type {
   BillingInterval,
   PlanOption,
   PlanQuote,
+  AddonSummary,
+  OrgAddon,
   Subscription,
   SubscriptionInvoice,
   SubscriptionPayment,
@@ -992,6 +994,7 @@ export const vaultApi = {
 export const subscriptionApi = {
   plans: () => get<PlanOption[]>('/billing/plans'),
   quotes: () => get<PlanQuote[]>('/billing/quotes'),
+  addons: () => get<AddonSummary>('/billing/addons'),
   current: () => get<Subscription | null>('/billing/subscription'),
   checkout: (body: { plan: string; interval: BillingInterval }) =>
     post<{
@@ -1196,6 +1199,11 @@ export const internalApi = {
     post<void>(`/internal/organizations/${organizationId}/gift`, body),
   endGift: (organizationId: string, body: { reason: string }) =>
     post<void>(`/internal/organizations/${organizationId}/gift/end`, body),
+  addons: (organizationId: string) => get<OrgAddon[]>(`/internal/organizations/${organizationId}/addons`),
+  startAddon: (organizationId: string, key: string) =>
+    post<OrgAddon[]>(`/internal/organizations/${organizationId}/addons/${key}/start`),
+  endAddon: (organizationId: string, key: string) =>
+    post<OrgAddon[]>(`/internal/organizations/${organizationId}/addons/${key}/end`),
   previewPayment: (organizationId: string, body: PaymentRequestBody) =>
     post<PaymentPreview>(`/internal/organizations/${organizationId}/subscription-payments/preview`, body),
   recordPayment: (organizationId: string, body: PaymentRequestBody) =>

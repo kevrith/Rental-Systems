@@ -26,7 +26,7 @@ from app.models.inspection import InspectionReport
 from app.models.notification import NotificationChannel, NotificationType
 from app.models.property import Property, Unit
 from app.models.tenant import Tenancy, Tenant
-from app.services import audit_service, file_service, notification_service
+from app.services import addon_service, audit_service, file_service, notification_service
 
 # What belongs in each vault, in the order a person expects to see it.
 TENANT_VAULT_CATEGORIES: tuple[FileCategory, ...] = (
@@ -549,7 +549,9 @@ async def storage_usage(db: AsyncSession, context: OrgContext) -> dict:
     return {
         "total_documents": sum(row["document_count"] for row in by_category),
         "total_bytes": sum(row["bytes"] for row in by_category),
-        "limit_bytes": file_service.effective_storage_limit_bytes(context.organization),
+        "limit_bytes": file_service.effective_storage_limit_bytes(
+            context.organization, await addon_service.extra_storage_gb(db, context.organization_id)
+        ),
         "by_category": by_category,
     }
 

@@ -50,6 +50,12 @@ export function BillingSettingsPage() {
   const [error, setError] = useState<string | null>(null)
 
   const quotes = useQuery({ queryKey: queryKeys.billingQuotes, queryFn: subscriptionApi.quotes })
+  // Read-only list of what staff have switched on; the page works without it.
+  const addons = useQuery({
+    queryKey: queryKeys.billingAddons,
+    queryFn: subscriptionApi.addons,
+    retry: false,
+  })
   const subscription = useQuery({
     queryKey: queryKeys.subscription,
     queryFn: subscriptionApi.current,
@@ -116,6 +122,31 @@ export function BillingSettingsPage() {
           quote={quotes.data?.find((row) => row.plan === current.plan)}
           onCancel={() => cancel.mutate()}
         />
+      )}
+
+      {!gifted && addons.data && addons.data.items.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Add-ons</CardTitle>
+          </CardHeader>
+          <CardBody>
+            <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+              {addons.data.items.map((item) => (
+                <li key={item.key} className="flex items-baseline justify-between gap-3 py-2">
+                  <span>
+                    {item.name}
+                    <span className="ml-2 text-xs text-slate-400">since {shortDate(item.started_on)}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums">{kes(item.monthly)} a month</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
+              Add-ons add {kes(addons.data.monthly_total)} to each renewal.
+            </p>
+            <p className="mt-1 text-xs text-slate-500">Contact RentFlow to change your add-ons.</p>
+          </CardBody>
+        </Card>
       )}
 
       {!gifted && (

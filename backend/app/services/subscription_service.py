@@ -43,6 +43,7 @@ from app.models.subscription import (
 from app.models.user import User
 from app.services import (
     access_service,
+    addon_service,
     audit_service,
     paystack_service,
     reference_service,
@@ -587,17 +588,21 @@ async def charge_due_subscription(db: AsyncSession, subscription: Subscription, 
 
 
 async def _renewal_amount(db: AsyncSession, subscription: Subscription, period_start: date) -> Decimal:
-    """The plan price, plus extra units if the customer was told about this renewal.
+    """The plan price, plus extra units and add-ons if the customer was told about this renewal.
 
-    Never more than they were told: units added since wait for the next notice.
-    Units removed since lower the charge.
+    Never more than they were told: units or add-ons added since wait for the next
+    notice. Units or add-ons removed since lower the charge.
     """
     told = subscription.renewal_noticed_amount
     if subscription.renewal_noticed_for != period_start or told is None:
         return subscription.amount
     units = await unit_count_service.billable_units(db, subscription.organization_id)
-    price = quote(subscription.plan, annual=subscription.interval == BillingInterval.ANNUAL, units=units)
-    return max(subscription.amount, min(told, subscription.amount + price.extra_cost))
+    annual = subscription.interval == BillingInterval.ANNUAL
+    price = quote(subscription.plan, annual=annual, units=units)
+    addons = await addon_service.renewal_cost(
+        db, subscription.organization_id, subscription.plan, annual=annual
+    )
+    return max(subscription.amount, min(told, subscription.amount + price.extra_cost + addons))
 
 
 async def mark_failed_without_invoice(db: AsyncSession, subscription: Subscription, reason: str) -> None:

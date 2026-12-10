@@ -153,32 +153,28 @@ export interface AddOn {
 export const ADD_ONS: AddOn[] = [
   {
     name: 'eTIMS compliance module',
-    price: 'KES 1,000 / month',
-    description: 'KRA-compliant electronic receipts issued the moment rent clears.',
+    price: 'KES 300 / month',
+    description:
+      'KRA-compliant electronic receipts issued the moment rent clears. Included from Professional.',
   },
   {
     name: 'Advanced analytics',
-    price: 'KES 2,000 / month',
+    price: 'KES 800 / month',
     description: 'Predictive arrears risk, portfolio benchmarking and cohort retention.',
   },
   {
     name: 'Vacancy marketing portal',
-    price: 'KES 1,000 / month',
+    price: 'KES 300 / month',
     description: 'Public listing pages built to be pasted straight into WhatsApp groups.',
   },
   {
     name: 'Open API access',
-    price: 'KES 3,000 / month',
+    price: 'KES 1,000 / month',
     description: 'API keys and webhooks on Starter and Professional. Included from Business.',
   },
   {
     name: 'Extra document storage',
-    price: 'KES 500 / month',
+    price: 'KES 200 / month',
     description: 'An additional 50GB in the encrypted property and tenant vault.',
-  },
-  {
-    name: 'Extra SMS bundle',
-    price: 'KES 500',
-    description: '500 additional SMS on top of the allowance bundled with your plan.',
   },
 ]

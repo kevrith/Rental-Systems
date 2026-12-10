@@ -727,7 +727,8 @@ function AddOns() {
         Add only what you need
       </h3>
       <p className="mx-auto mt-2 max-w-xl text-center text-sm text-slate-600 dark:text-slate-400">
-        Every add-on is switched on and off from your settings, and billed with your subscription.
+        Need one of these? Contact us and we will switch it on for your account and add it to your
+        subscription.
       </p>
 
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

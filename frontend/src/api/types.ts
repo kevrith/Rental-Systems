@@ -2558,6 +2558,30 @@ export interface PlanOption {
   annual: string
 }
 
+/** An add-on on the customer's own account (read-only for them). */
+export interface AddonSummaryItem {
+  key: string
+  name: string
+  monthly: string
+  started_on: string
+}
+
+export interface AddonSummary {
+  items: AddonSummaryItem[]
+  monthly_total: string
+}
+
+/** One add-on as RentFlow staff see it for one organisation. */
+export interface OrgAddon {
+  key: string
+  name: string
+  monthly: string
+  included: boolean
+  active: boolean
+  started_on: string | null
+  added_by_name: string | null
+}
+
 export interface PlanQuote {
   plan: string
   units: number

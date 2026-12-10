@@ -10,12 +10,12 @@ from sqlalchemy import text
 from app.core.access import AccessSource, today_nairobi
 from app.core.config import settings
 from app.models.notification import DeliveryStatus, NotificationChannel
-from app.models.subscription import SubscriptionInvoiceStatus, SubscriptionStatus
+from app.models.subscription import BillingInterval, SubscriptionInvoiceStatus, SubscriptionStatus
 from app.services import notification_service, paystack_service
 from app.tasks import scheduled
 from app.tasks.celery_app import celery_app
 from tests.access_helpers import organisation, set_access
-from tests.billing_helpers import pending_checkout, saved_card_org
+from tests.billing_helpers import pending_checkout, saved_card_org, switch_on
 from tests.conftest import Actor
 from tests.test_quotes import _property_with_units
 
@@ -110,10 +110,69 @@ async def test_a_card_payer_is_told_the_amount_once(owner: Actor, db, monkeypatc
     await _run(scheduled.send_payment_notices, db, monkeypatch)
 
     [body] = _for(outbox, subscription.organization_id)
-    assert "2,450" in body
+    assert "1,110" in body
     await db.refresh(subscription)
     assert subscription.renewal_noticed_for == subscription.next_billing_date
-    assert subscription.renewal_noticed_amount == Decimal("2450.00")
+    assert subscription.renewal_noticed_amount == Decimal("1110.00")
+
+
+async def test_the_notice_includes_add_ons(owner: Actor, db, monkeypatch, outbox) -> None:
+    subscription = await saved_card_org(db, owner)
+    await switch_on(db, subscription.organization_id, "analytics")
+    subscription.next_billing_date = today_nairobi() + timedelta(3)
+    await db.commit()
+
+    await _run(scheduled.send_payment_notices, db, monkeypatch)
+
+    [body] = _for(outbox, subscription.organization_id)
+    assert "1,700" in body
+    assert "800.00 for add-ons" in body
+    await db.refresh(subscription)
+    assert subscription.renewal_noticed_amount == Decimal("1700.00")
+    assert subscription.amount == Decimal("900.00")
+
+
+async def test_add_ons_and_extra_units_are_both_named(owner: Actor, db, monkeypatch, outbox) -> None:
+    subscription = await saved_card_org(db, owner)
+    await _property_with_units(owner, 13)
+    await switch_on(db, subscription.organization_id, "analytics")
+    subscription.next_billing_date = today_nairobi() + timedelta(3)
+    await db.commit()
+
+    await _run(scheduled.send_payment_notices, db, monkeypatch)
+
+    [body] = _for(outbox, subscription.organization_id)
+    assert "1,910" in body  # 900 + 3 extra units x 70 + 800
+    assert "210.00 for 3 unit(s)" in body
+    assert "800.00 for add-ons" in body
+
+
+async def test_annual_add_ons_are_noticed_at_ten_months(owner: Actor, db, monkeypatch, outbox) -> None:
+    subscription = await saved_card_org(db, owner)
+    subscription.interval = BillingInterval.ANNUAL
+    subscription.amount = Decimal("9000.00")
+    await switch_on(db, subscription.organization_id, "analytics")
+    subscription.next_billing_date = today_nairobi() + timedelta(3)
+    await db.commit()
+
+    await _run(scheduled.send_payment_notices, db, monkeypatch)
+
+    await db.refresh(subscription)
+    assert subscription.renewal_noticed_amount == Decimal("17000.00")
+
+
+async def test_a_gifted_account_is_sent_no_add_on_notice(owner: Actor, db, monkeypatch, outbox) -> None:
+    subscription = await saved_card_org(db, owner)
+    await switch_on(db, subscription.organization_id, "analytics")
+    subscription.next_billing_date = today_nairobi() + timedelta(3)
+    await db.commit()
+    await set_access(db, owner, AccessSource.GIFT, None, 14)
+
+    await _run(scheduled.send_payment_notices, db, monkeypatch)
+
+    assert _for(outbox, subscription.organization_id) == []
+    await db.refresh(subscription)
+    assert subscription.renewal_noticed_for is None
 
 
 async def test_a_message_that_only_reached_the_console_does_not_count(

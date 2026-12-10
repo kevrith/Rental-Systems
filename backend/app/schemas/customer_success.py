@@ -143,6 +143,20 @@ class GiftRequest(BaseModel):
     reason: str = Field(min_length=5, max_length=300)
 
 
+class AddonStateRead(BaseModel):
+    """One add-on as staff see it for one organisation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    name: str
+    monthly: Decimal
+    included: bool
+    active: bool
+    started_on: date | None
+    added_by_name: str | None
+
+
 class GiftEndRequest(BaseModel):
     reason: str = Field(min_length=5, max_length=300)
 

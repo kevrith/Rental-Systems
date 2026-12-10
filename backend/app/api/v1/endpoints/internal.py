@@ -34,6 +34,7 @@ from app.models.tenant import Tenant
 from app.models.user import User, UserRole
 from app.schemas.customer_success import (
     AccessRead,
+    AddonStateRead,
     ChangelogEntryRead,
     ChangelogEntryWrite,
     GiftEndRequest,
@@ -50,6 +51,7 @@ from app.schemas.customer_success import (
 )
 from app.services import (
     access_service,
+    addon_service,
     audit_service,
     breach_service,
     changelog_service,
@@ -329,6 +331,42 @@ async def give_gift(
         db, organization, staff, duration=payload.duration, reason=payload.reason, request=request
     )
     return _access(organization)
+
+
+@router.get("/organizations/{organization_id}/addons", response_model=list[AddonStateRead])
+async def list_addons(
+    organization_id: uuid.UUID,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[AddonStateRead]:
+    organization = await _organization_or_404(db, organization_id)
+    return [AddonStateRead.model_validate(row) for row in await addon_service.list_states(db, organization)]
+
+
+@router.post("/organizations/{organization_id}/addons/{key}/start", response_model=list[AddonStateRead])
+async def start_addon(
+    organization_id: uuid.UUID,
+    key: str,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[AddonStateRead]:
+    organization = await _organization_or_404(db, organization_id)
+    await addon_service.start(db, organization, staff, key, request=request)
+    return [AddonStateRead.model_validate(row) for row in await addon_service.list_states(db, organization)]
+
+
+@router.post("/organizations/{organization_id}/addons/{key}/end", response_model=list[AddonStateRead])
+async def end_addon(
+    organization_id: uuid.UUID,
+    key: str,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[AddonStateRead]:
+    organization = await _organization_or_404(db, organization_id)
+    await addon_service.end(db, organization, staff, key, request=request)
+    return [AddonStateRead.model_validate(row) for row in await addon_service.list_states(db, organization)]
 
 
 @router.post("/organizations/{organization_id}/gift/end", response_model=AccessRead)

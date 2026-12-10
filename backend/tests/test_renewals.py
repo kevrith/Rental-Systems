@@ -5,9 +5,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.access import AccessSource, today_nairobi
+from app.models.organization import SubscriptionPlan
+from app.models.organization_addon import OrganizationAddon
 from app.models.subscription import (
     SubscriptionInvoice,
     SubscriptionInvoiceStatus,
@@ -15,7 +17,7 @@ from app.models.subscription import (
 )
 from app.services import paystack_service, subscription_service
 from tests.access_helpers import set_access
-from tests.billing_helpers import saved_card_org
+from tests.billing_helpers import saved_card_org, switch_on
 from tests.conftest import Actor
 from tests.test_quotes import _property_with_units
 
@@ -114,6 +116,66 @@ async def test_a_retry_keeps_the_amount(owner: Actor, db, paystack) -> None:
     await _renew(db, subscription)
 
     assert [amount for _, amount in paystack.charges] == [Decimal("1040.00")] * 2
+
+
+async def test_a_told_payer_is_charged_the_add_ons(owner: Actor, db, paystack) -> None:
+    subscription = await saved_card_org(db, owner)
+    await switch_on(db, subscription.organization_id, "analytics")
+    await _noticed(db, subscription, "1700.00")
+
+    assert await _renew(db, subscription) == "charged"
+
+    assert [amount for _, amount in paystack.charges] == [Decimal("1700.00")]
+    assert subscription.amount == Decimal("900.00")
+
+
+async def test_an_untold_payer_is_charged_the_plan_price_only(owner: Actor, db, paystack) -> None:
+    subscription = await saved_card_org(db, owner)
+    await switch_on(db, subscription.organization_id, "analytics")
+
+    await _renew(db, subscription)
+
+    assert [amount for _, amount in paystack.charges] == [Decimal("900.00")]
+
+
+async def test_an_add_on_switched_on_after_the_notice_waits(owner: Actor, db, paystack) -> None:
+    subscription = await saved_card_org(db, owner)
+    await _noticed(db, subscription, "900.00")
+    await switch_on(db, subscription.organization_id, "analytics")
+
+    await _renew(db, subscription)
+
+    assert [amount for _, amount in paystack.charges] == [Decimal("900.00")]
+
+
+async def test_an_add_on_switched_off_after_the_notice_lowers_the_charge(owner: Actor, db, paystack) -> None:
+    subscription = await saved_card_org(db, owner)
+    await switch_on(db, subscription.organization_id, "analytics")
+    await _noticed(db, subscription, "1700.00")
+    await db.execute(
+        update(OrganizationAddon)
+        .where(OrganizationAddon.organization_id == subscription.organization_id)
+        .values(ended_on=today_nairobi())
+    )
+    await db.commit()
+
+    await _renew(db, subscription)
+
+    assert [amount for _, amount in paystack.charges] == [Decimal("900.00")]
+
+
+async def test_an_add_on_the_plan_now_includes_is_not_charged(owner: Actor, db, paystack) -> None:
+    subscription = await saved_card_org(db, owner)
+    await switch_on(db, subscription.organization_id, "etims")
+    await _noticed(db, subscription, "1200.00")
+    # Upgraded to Professional after the notice: eTIMS comes with the plan.
+    subscription.plan = SubscriptionPlan.PROFESSIONAL
+    subscription.amount = Decimal("3500.00")
+    await db.commit()
+
+    await _renew(db, subscription)
+
+    assert [amount for _, amount in paystack.charges] == [Decimal("3500.00")]
 
 
 @pytest.mark.parametrize("answer", ["pending", "unreachable"])

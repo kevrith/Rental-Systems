@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 import { organizationApi, subscriptionApi } from '@/api'
-import type { Subscription, SubscriptionInvoice } from '@/api/types'
+import type { AddonSummary, Subscription, SubscriptionInvoice } from '@/api/types'
 import { kes, shortDate } from '@/lib/format'
 
 import { BillingSettingsPage } from './BillingSettingsPage'
@@ -13,6 +13,7 @@ vi.mock('@/api', () => ({
   organizationApi: { me: vi.fn() },
   subscriptionApi: {
     quotes: vi.fn(),
+    addons: vi.fn(),
     current: vi.fn(),
     invoices: vi.fn(),
     checkout: vi.fn(),
@@ -59,11 +60,13 @@ function renderPage(
   organization: Record<string, unknown> = { access_state: 'paid', access_source: 'payment' },
   quotes = [quoteFor(3)],
   invoices: SubscriptionInvoice[] = [],
+  addons: AddonSummary = { items: [], monthly_total: '0' },
 ) {
   vi.mocked(organizationApi.me).mockResolvedValue(organization)
   vi.mocked(subscriptionApi.quotes).mockResolvedValue(quotes)
   vi.mocked(subscriptionApi.current).mockResolvedValue(subscription)
   vi.mocked(subscriptionApi.invoices).mockResolvedValue(invoices)
+  vi.mocked(subscriptionApi.addons).mockResolvedValue(addons)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -73,6 +76,38 @@ function renderPage(
     </QueryClientProvider>,
   )
 }
+
+describe('Billing: add-ons', () => {
+  const analytics = {
+    key: 'analytics',
+    name: 'Advanced analytics',
+    monthly: '800.00',
+    started_on: '2026-12-10',
+  }
+
+  it('lists the add-ons on the account, what they add, and who to ask', async () => {
+    renderPage(starter, undefined, undefined, [], {
+      items: [
+        analytics,
+        { ...analytics, key: 'vacancy_portal', name: 'Vacancy marketing portal', monthly: '300.00' },
+      ],
+      monthly_total: '1100.00',
+    })
+
+    expect(await screen.findByText('Advanced analytics')).toBeTruthy()
+    expect(screen.getByText('Vacancy marketing portal')).toBeTruthy()
+    expect(screen.getByText(`${kes('800.00')} a month`)).toBeTruthy()
+    expect(screen.getByText(`Add-ons add ${kes('1100.00')} to each renewal.`)).toBeTruthy()
+    expect(screen.getByText('Contact RentFlow to change your add-ons.')).toBeTruthy()
+  })
+
+  it('shows no add-ons section when there are none', async () => {
+    renderPage(starter)
+
+    await screen.findByRole('button', { name: 'Current plan' })
+    expect(screen.queryByText('Contact RentFlow to change your add-ons.')).toBeNull()
+  })
+})
 
 describe('Billing: paying for the plan you are already on', () => {
   it('is not offered while the subscription is paid up', async () => {

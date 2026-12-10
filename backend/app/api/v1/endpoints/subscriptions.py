@@ -25,7 +25,7 @@ from app.models.subscription import (
     SubscriptionInvoiceStatus,
     SubscriptionStatus,
 )
-from app.services import subscription_service, unit_count_service
+from app.services import addon_service, subscription_service, unit_count_service
 
 router = APIRouter()
 
@@ -105,6 +105,20 @@ class QuoteRead(BaseModel):
     annual: PeriodQuote
 
 
+class AddonItemRead(BaseModel):
+    key: str
+    name: str
+    monthly: Decimal
+    started_on: date
+
+
+class AddonSummaryRead(BaseModel):
+    """The add-ons on this account that cost something, and what they add each month."""
+
+    items: list[AddonItemRead]
+    monthly_total: Decimal
+
+
 @router.get("/plans", response_model=list[PlanOption])
 async def list_plans(
     context: OrgContext = Depends(require(Permission.ORG_MANAGE)),
@@ -142,6 +156,21 @@ async def list_quotes(
             )
         )
     return rows
+
+
+@router.get("/addons", response_model=AddonSummaryRead)
+async def list_addons(
+    context: OrgContext = Depends(require(Permission.ORG_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+) -> AddonSummaryRead:
+    """Read-only: RentFlow staff switch add-ons on and off."""
+    states = await addon_service.list_states(db, context.organization)
+    items = [
+        AddonItemRead(key=s.key, name=s.name, monthly=s.monthly, started_on=s.started_on)
+        for s in states
+        if s.active and not s.included and s.started_on is not None
+    ]
+    return AddonSummaryRead(items=items, monthly_total=sum((i.monthly for i in items), Decimal("0")))
 
 
 @router.get("/subscription", response_model=SubscriptionRead | None)

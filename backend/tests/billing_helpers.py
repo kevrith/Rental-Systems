@@ -7,7 +7,9 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access import today_nairobi
+from app.core.plans import ADDONS
 from app.models.organization import SubscriptionPlan
+from app.models.organization_addon import OrganizationAddon
 from app.models.subscription import (
     BillingInterval,
     Subscription,
@@ -64,3 +66,16 @@ async def pending_checkout(
     db.add(invoice)
     await db.commit()
     return invoice
+
+
+async def switch_on(db: AsyncSession, organization_id: uuid.UUID, key: str = "analytics") -> None:
+    """An add-on staff have already switched on, at today's list price."""
+    db.add(
+        OrganizationAddon(
+            organization_id=organization_id,
+            addon=key,
+            monthly_price=ADDONS[key].monthly,
+            started_on=today_nairobi(),
+        )
+    )
+    await db.commit()

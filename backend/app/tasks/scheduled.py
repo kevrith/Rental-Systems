@@ -335,7 +335,7 @@ def send_payment_notices() -> dict[str, int]:
     """Say what a card will be charged, and remind those who pay by hand."""
     from app.core.plans import quote
     from app.models.subscription import BillingInterval, Subscription, SubscriptionStatus
-    from app.services import unit_count_service
+    from app.services import addon_service, unit_count_service
 
     async def work(db: AsyncSession) -> int:
         today = today_nairobi()
@@ -363,13 +363,22 @@ def send_payment_notices() -> dict[str, int]:
                 annual=subscription.interval == BillingInterval.ANNUAL,
                 units=units,
             )
-            amount = subscription.amount + price.extra_cost
-            extras = (
-                f", including {format_kes(price.extra_cost)} for {price.extra_units} unit(s)"
-                f" over the {price.included} in your plan"
-                if price.extra_units
-                else ""
+            addons = await addon_service.renewal_cost(
+                db,
+                organization.id,
+                subscription.plan,
+                annual=subscription.interval == BillingInterval.ANNUAL,
             )
+            amount = subscription.amount + price.extra_cost + addons
+            parts = []
+            if price.extra_units:
+                parts.append(
+                    f"{format_kes(price.extra_cost)} for {price.extra_units} unit(s)"
+                    f" over the {price.included} in your plan"
+                )
+            if addons:
+                parts.append(f"{format_kes(addons)} for add-ons")
+            extras = f", including {' and '.join(parts)}" if parts else ""
             body = (
                 f"RentFlow will charge your card {format_kes(amount)} for {organization.name} on "
                 f"{subscription.next_billing_date.strftime('%d %b %Y')}{extras}. Details: {link}"

@@ -127,6 +127,7 @@ from app.models.organization import (
     ReportDeliveryChannel,
     SubscriptionPlan,
 )
+from app.models.organization_addon import OrganizationAddon
 from app.models.privacy import DataRequest, DataRequestStatus, DataRequestType
 from app.models.property import (
     CaretakerAssignment,
@@ -357,6 +358,7 @@ __all__ = [
     "SinkingFundEntry",
     "SinkingFundMovement",
     "StoredFile",
+    "OrganizationAddon",
     "Subscription",
     "SubscriptionInvoice",
     "SubscriptionInvoiceStatus",

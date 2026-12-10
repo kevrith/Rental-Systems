@@ -179,6 +179,9 @@ PHASE_13_ORG_SCOPED_TABLES: Sequence[str] = (
     "subscription_invoices",
 )
 
+# Add-ons staff have switched on for a customer.
+PHASE_14_ORG_SCOPED_TABLES: Sequence[str] = ("organization_addons",)
+
 ORG_SCOPED_TABLES: Sequence[str] = (
     *PHASE_1_ORG_SCOPED_TABLES,
     *PHASE_2_ORG_SCOPED_TABLES,
@@ -194,6 +197,7 @@ ORG_SCOPED_TABLES: Sequence[str] = (
     *PHASE_11_ORG_SCOPED_TABLES,
     *PHASE_12_ORG_SCOPED_TABLES,
     *PHASE_13_ORG_SCOPED_TABLES,
+    *PHASE_14_ORG_SCOPED_TABLES,
 )
 
 SETTING = "app.current_org_id"

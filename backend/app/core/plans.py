@@ -36,6 +36,44 @@ ANNUAL_MONTHS_CHARGED = 10
 
 SELF_SERVE_PLANS = tuple(PLAN_PRICES)
 
+# Extra storage adds this much to an organisation's document limit.
+STORAGE_ADDON_GB = 50
+
+
+@dataclass(frozen=True, slots=True)
+class Addon:
+    key: str
+    name: str
+    monthly: Decimal
+    # Plans that already include it; switching it on for one of them is refused.
+    included_on: frozenset[SubscriptionPlan]
+
+
+# Mirrors `ADD_ONS` in `frontend/src/features/marketing/plans.ts`. Nothing here
+# locks a feature: an add-on is recorded and billed, except extra storage, which
+# raises the storage limit. There is deliberately no SMS bundle, because no SMS
+# allowance is counted anywhere for it to add to.
+ADDONS: dict[str, Addon] = {
+    addon.key: addon
+    for addon in (
+        Addon(
+            "etims",
+            "eTIMS compliance module",
+            Decimal("300"),
+            frozenset({SubscriptionPlan.PROFESSIONAL, SubscriptionPlan.BUSINESS}),
+        ),
+        Addon("analytics", "Advanced analytics", Decimal("800"), frozenset()),
+        Addon("vacancy_portal", "Vacancy marketing portal", Decimal("300"), frozenset()),
+        Addon("open_api", "Open API access", Decimal("1000"), frozenset({SubscriptionPlan.BUSINESS})),
+        Addon("extra_storage", "Extra document storage (50GB)", Decimal("200"), frozenset()),
+    )
+}
+
+
+def addon_cost(monthly: Decimal, *, annual: bool) -> Decimal:
+    """One billing period of an add-on: annual charges ten months, like the plans."""
+    return monthly * ANNUAL_MONTHS_CHARGED if annual else monthly
+
 
 def price_for(plan: SubscriptionPlan, *, annual: bool) -> Decimal:
     """What one billing period of `plan` costs.

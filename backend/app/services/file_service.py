@@ -21,7 +21,7 @@ from app.core.access import AccessSource
 from app.core.config import settings
 from app.models.file import FileCategory, ScanStatus, StoredFile, UploadStatus
 from app.models.organization import Organization, SubscriptionPlan
-from app.services import audit_service, storage_service, virus_scan_service
+from app.services import addon_service, audit_service, storage_service, virus_scan_service
 
 GIGABYTE = 1024 * 1024 * 1024
 
@@ -36,17 +36,20 @@ PLAN_STORAGE_LIMITS_GB: dict[SubscriptionPlan, int] = {
 }
 
 
-def effective_storage_limit_bytes(organization: Organization) -> int | None:
-    """None means unlimited — true only for Enterprise with no override set."""
+def effective_storage_limit_bytes(organization: Organization, extra_gb: int = 0) -> int | None:
+    """None means unlimited — true only for Enterprise with no override set.
+
+    `extra_gb` is what active extra-storage add-ons add on top of the plan or override.
+    """
     if organization.storage_limit_bytes is not None:
-        return organization.storage_limit_bytes
+        return organization.storage_limit_bytes + extra_gb * GIGABYTE
     plan_gb = PLAN_STORAGE_LIMITS_GB.get(organization.subscription_plan)
     # A running gift is worth at least the Business allowance, never less than
     # the plan already gives.
     gifted = organization.access_source == AccessSource.GIFT and not organization.is_read_only
     if gifted and plan_gb is not None:
         plan_gb = max(plan_gb, PLAN_STORAGE_LIMITS_GB[SubscriptionPlan.BUSINESS])
-    return plan_gb * GIGABYTE if plan_gb is not None else None
+    return (plan_gb + extra_gb) * GIGABYTE if plan_gb is not None else None
 
 
 async def total_storage_bytes(db: AsyncSession, organization_id: uuid.UUID) -> int:
@@ -71,7 +74,9 @@ async def request_upload(
 ) -> tuple[StoredFile, storage_service.PresignedUpload]:
     storage_service.validate_upload(content_type, size_bytes)
 
-    limit = effective_storage_limit_bytes(context.organization)
+    limit = effective_storage_limit_bytes(
+        context.organization, await addon_service.extra_storage_gb(db, context.organization_id)
+    )
     if limit is not None:
         used = await total_storage_bytes(db, context.organization_id)
         if used + size_bytes > limit:

@@ -21,7 +21,11 @@ import {
 import { amount, errorMessage, humanize, paymentMethod, relative, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 
-type DrawerTab = 'units' | 'tenants' | 'payments' | 'demo'
+import { OrganizationAddons } from './OrganizationAddons'
+
+type DrawerTab = 'units' | 'tenants' | 'payments' | 'addons' | 'demo'
+
+const TAB_LABELS: Partial<Record<DrawerTab, string>> = { addons: 'Add-ons', demo: 'Demo data' }
 
 const STATUS_TONE: Record<string, 'neutral' | 'success' | 'warn' | 'danger' | 'info'> = {
   vacant: 'warn',
@@ -68,7 +72,7 @@ export function OrgDetailDrawer({ org, initialTab = 'units', onClose }: { org: O
 
         {/* Tabs */}
         <div className="flex gap-1 border-b border-slate-200 px-6 dark:border-slate-700">
-          {(['units', 'tenants', 'payments', 'demo'] as DrawerTab[]).map((t) => (
+          {(['units', 'tenants', 'payments', 'addons', 'demo'] as DrawerTab[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -79,7 +83,7 @@ export function OrgDetailDrawer({ org, initialTab = 'units', onClose }: { org: O
                   : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              {t === 'demo' ? 'Demo data' : t.charAt(0).toUpperCase() + t.slice(1)}
+              {TAB_LABELS[t] ?? t.charAt(0).toUpperCase() + t.slice(1)}
             </button>
           ))}
         </div>
@@ -89,6 +93,7 @@ export function OrgDetailDrawer({ org, initialTab = 'units', onClose }: { org: O
           {tab === 'units' && <UnitsPane orgId={org.id} />}
           {tab === 'tenants' && <TenantsPane orgId={org.id} />}
           {tab === 'payments' && <PaymentsPane orgId={org.id} />}
+          {tab === 'addons' && <OrganizationAddons org={org} />}
           {tab === 'demo' && <DemoPane orgId={org.id} />}
         </div>
       </div>

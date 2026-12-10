@@ -93,6 +93,26 @@ async def test_a_gift_has_the_business_storage_allowance(owner: Actor, db) -> No
     assert effective_storage_limit_bytes(organization) is None
 
 
+async def test_extra_gb_adds_to_the_plan_limit(owner: Actor, db) -> None:
+    organization = await organisation(db, owner)
+
+    assert effective_storage_limit_bytes(organization, extra_gb=50) == 55 * GIGABYTE
+
+
+async def test_extra_gb_adds_to_a_staff_set_override(owner: Actor, db) -> None:
+    organization = await organisation(db, owner)
+    organization.storage_limit_bytes = 2 * GIGABYTE
+
+    assert effective_storage_limit_bytes(organization, extra_gb=50) == 52 * GIGABYTE
+
+
+async def test_unlimited_stays_unlimited_with_extra_gb(owner: Actor, db) -> None:
+    organization = await organisation(db, owner)
+    organization.subscription_plan = SubscriptionPlan.ENTERPRISE
+
+    assert effective_storage_limit_bytes(organization, extra_gb=50) is None
+
+
 async def _reminded_organisations(db, monkeypatch) -> list:
     """Run the trial reminder task's body, recording who it would message."""
     reminded: list = []
