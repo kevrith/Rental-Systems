@@ -86,7 +86,7 @@ describe('PinLoginPage', () => {
 
   it('refuses an obvious new PIN and a mismatch before sending anything', async () => {
     renderPage()
-    await userEvent.click(screen.getByRole('button', { name: /new phone or forgot your pin/i }))
+    await userEvent.click(screen.getByRole('button', { name: /i have a sign-in code/i }))
 
     await userEvent.type(screen.getByLabelText(/phone number/i), '0712345678')
     await userEvent.type(screen.getByLabelText(/sign-in code/i), '654321')
@@ -105,7 +105,7 @@ describe('PinLoginPage', () => {
   it('sets a new PIN with the handed-over code', async () => {
     vi.mocked(authApi.pinEnroll).mockResolvedValue(tokens)
     renderPage()
-    await userEvent.click(screen.getByRole('button', { name: /new phone or forgot your pin/i }))
+    await userEvent.click(screen.getByRole('button', { name: /i have a sign-in code/i }))
 
     await userEvent.type(screen.getByLabelText(/phone number/i), '0712345678')
     await userEvent.type(screen.getByLabelText(/sign-in code/i), '654321')
@@ -120,6 +120,48 @@ describe('PinLoginPage', () => {
         pin: '482913',
       }),
     )
+  })
+
+  it('offers the sign-in code route up front, so a code is not typed in as the PIN', () => {
+    renderPage()
+
+    expect(screen.getByRole('button', { name: /i have a sign-in code/i })).toBeInTheDocument()
+    expect(screen.getByText(/code from your landlord goes in the next step/i)).toBeInTheDocument()
+  })
+
+  it('points to the code form when sign-in fails, keeping the number typed', async () => {
+    vi.mocked(authApi.pinLogin).mockRejectedValue({
+      response: { data: { detail: 'That phone number and PIN do not match on this phone.' } },
+    })
+    renderPage()
+    await userEvent.type(screen.getByLabelText(/phone number/i), '0712345678')
+    await userEvent.type(screen.getByLabelText(/^PIN/), '654321')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    await userEvent.click(await screen.findByRole('button', { name: /enter my code/i }))
+
+    expect(screen.getByLabelText(/sign-in code/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/phone number/i)).toHaveValue('0712345678')
+  })
+
+  it('offers the code route once after a failure, not twice', async () => {
+    vi.mocked(authApi.pinLogin).mockRejectedValue({
+      response: { data: { detail: 'That phone number and PIN do not match on this phone.' } },
+    })
+    renderPage()
+    await userEvent.type(screen.getByLabelText(/phone number/i), '0712345678')
+    await userEvent.type(screen.getByLabelText(/^PIN/), '654321')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    await screen.findByRole('button', { name: /enter my code/i })
+
+    expect(screen.queryByRole('button', { name: /i have a sign-in code/i })).not.toBeInTheDocument()
+  })
+
+  it('does not point to the code form before anything has failed', () => {
+    renderPage()
+
+    expect(screen.queryByRole('button', { name: /enter my code/i })).not.toBeInTheDocument()
   })
 
   it('remembers the number for next time', async () => {

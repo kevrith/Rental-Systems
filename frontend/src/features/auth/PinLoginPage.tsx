@@ -143,7 +143,11 @@ export function PinLoginPage() {
           label={enrolling ? 'Choose a new PIN' : 'PIN'}
           required
           error={pinProblem}
-          hint={enrolling ? 'Six digits, and not an obvious one' : undefined}
+          hint={
+            enrolling
+              ? 'Six digits, and not an obvious one'
+              : 'Your 6-digit PIN. A sign-in code from your landlord goes in the next step.'
+          }
         >
           <Input
             type="password"
@@ -179,6 +183,21 @@ export function PinLoginPage() {
           </Alert>
         )}
 
+        {error && !enrolling && (
+          <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+            <p>Were you given a sign-in code? It is not your PIN, so it will not work here.</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => switchMode('enroll')}
+            >
+              Enter my code
+            </Button>
+          </div>
+        )}
+
         <Button
           type="submit"
           className="w-full justify-center"
@@ -190,13 +209,30 @@ export function PinLoginPage() {
       </form>
 
       <div className="mt-5 space-y-2 text-center text-sm text-slate-500">
-        <button
-          type="button"
-          onClick={() => switchMode(enrolling ? 'signin' : 'enroll')}
-          className="font-medium text-brand-600 hover:underline"
-        >
-          {enrolling ? 'Back to PIN sign-in' : 'New phone or forgot your PIN?'}
-        </button>
+        {enrolling ? (
+          <button
+            type="button"
+            onClick={() => switchMode('signin')}
+            className="font-medium text-brand-600 hover:underline"
+          >
+            Back to PIN sign-in
+          </button>
+        ) : (
+          // After a failed sign-in the panel above already offers this.
+          !error && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full justify-center"
+                onClick={() => switchMode('enroll')}
+              >
+                I have a sign-in code
+              </Button>
+              <p className="text-xs">Use it for a new phone or a forgotten PIN.</p>
+            </>
+          )
+        )}
         <p>
           <Link to="/login" className="hover:underline">
             Sign in with email and password instead
