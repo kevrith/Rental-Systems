@@ -20,25 +20,25 @@ BUSINESS = SubscriptionPlan.BUSINESS
 
 
 def test_the_included_units_match_the_published_pricing_page() -> None:
-    assert (PLAN_PRICES[STARTER].included_units, PLAN_PRICES[STARTER].extra_unit_monthly) == (10, 150)
+    assert (PLAN_PRICES[STARTER].included_units, PLAN_PRICES[STARTER].extra_unit_monthly) == (10, 70)
     assert (PLAN_PRICES[PROFESSIONAL].included_units, PLAN_PRICES[PROFESSIONAL].extra_unit_monthly) == (
-        50,
-        120,
+        100,
+        40,
     )
-    assert (PLAN_PRICES[BUSINESS].included_units, PLAN_PRICES[BUSINESS].extra_unit_monthly) == (200, 100)
+    assert (PLAN_PRICES[BUSINESS].included_units, PLAN_PRICES[BUSINESS].extra_unit_monthly) == (250, 25)
 
 
 @pytest.mark.parametrize(
     ("plan", "annual", "units", "extra", "total"),
     [
-        (STARTER, False, 0, 0, "2000"),
-        (STARTER, False, 10, 0, "2000"),
-        (STARTER, False, 13, 3, "2450"),
+        (STARTER, False, 0, 0, "900"),
+        (STARTER, False, 10, 0, "900"),
+        (STARTER, False, 13, 3, "1110"),
         # Annual charges each extra for ten months, like the plan itself.
-        (STARTER, True, 13, 3, "24500"),
-        (PROFESSIONAL, False, 51, 1, "8120"),
-        (BUSINESS, False, 200, 0, "20000"),
-        (BUSINESS, True, 210, 10, "210000"),
+        (STARTER, True, 13, 3, "11100"),
+        (PROFESSIONAL, False, 101, 1, "3540"),
+        (BUSINESS, False, 250, 0, "7500"),
+        (BUSINESS, True, 260, 10, "77500"),
     ],
 )
 def test_quote(plan, annual, units, extra, total) -> None:

@@ -148,9 +148,9 @@ async def _organisation(db, owner: Actor) -> Organization:
 def test_backend_prices_match_the_published_pricing_page() -> None:
     """The figures here are what the marketing site advertises. Charging
     anything else is a support ticket at best."""
-    assert PLAN_PRICES[SubscriptionPlan.STARTER].monthly == Decimal("2000.00")
-    assert PLAN_PRICES[SubscriptionPlan.PROFESSIONAL].monthly == Decimal("8000.00")
-    assert PLAN_PRICES[SubscriptionPlan.BUSINESS].monthly == Decimal("20000.00")
+    assert PLAN_PRICES[SubscriptionPlan.STARTER].monthly == Decimal("900.00")
+    assert PLAN_PRICES[SubscriptionPlan.PROFESSIONAL].monthly == Decimal("3500.00")
+    assert PLAN_PRICES[SubscriptionPlan.BUSINESS].monthly == Decimal("7500.00")
     # Annual is ten months' money for twelve months' service.
     for plan, price in PLAN_PRICES.items():
         assert price.annual == price.monthly * 10, plan
@@ -204,7 +204,7 @@ async def test_checkout_does_not_put_anyone_on_a_paid_plan_before_they_pay(
     )
     assert response.status_code == 200, response.text
     assert response.json()["authorization_url"].startswith("https://checkout.paystack.com/")
-    assert Decimal(response.json()["amount"]) == Decimal("8000.00")
+    assert Decimal(response.json()["amount"]) == Decimal("3500.00")
 
     org = await db.get(Organization, uuid.UUID(owner.user["organization_id"]))
     await db.refresh(org)
@@ -505,7 +505,7 @@ async def test_an_abandoned_upgrade_does_not_change_what_the_card_is_charged(
     await subscription_service.charge_due_subscription(db, subscription, today_nairobi())
     await db.commit()
 
-    assert charged == [Decimal("2000.00")]
+    assert charged == [Decimal("900.00")]
     assert subscription.plan == SubscriptionPlan.STARTER
     assert (await _organisation(db, owner)).subscription_plan == SubscriptionPlan.STARTER
 
@@ -527,7 +527,7 @@ async def test_a_paid_upgrade_moves_the_plan_and_the_price(owner: Actor, db, mon
     await db.commit()
 
     assert invoice.subscription.plan == SubscriptionPlan.BUSINESS
-    assert invoice.subscription.amount == Decimal("20000.00")
+    assert invoice.subscription.amount == Decimal("7500.00")
     assert (await _organisation(db, owner)).subscription_plan == SubscriptionPlan.BUSINESS
 
 

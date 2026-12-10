@@ -137,7 +137,7 @@ async def test_annual_and_enterprise(owner: Actor, staff: User, db) -> None:
     annual = _input(
         interval=BillingInterval.ANNUAL,
         months=7,  # months mean nothing for a year
-        amount=Decimal("20000.00"),
+        amount=Decimal("9000.00"),
     )
 
     invoice = await subscription_service.record_direct_payment(db, organization, staff, annual)
@@ -148,7 +148,7 @@ async def test_annual_and_enterprise(owner: Actor, staff: User, db) -> None:
     subscription = await _subscription(db, organization)
     assert subscription is not None
     assert subscription.interval == BillingInterval.ANNUAL
-    assert subscription.amount == Decimal("20000.00")
+    assert subscription.amount == Decimal("9000.00")
 
     enterprise = _input(plan=SubscriptionPlan.ENTERPRISE, amount=Decimal("123456.00"), method="bank")
     await subscription_service.record_direct_payment(db, organization, staff, enterprise)
@@ -351,7 +351,7 @@ async def test_an_account_with_no_subscription_gets_one(owner: Actor, staff: Use
     assert subscription is not None
     assert subscription.status == SubscriptionStatus.ACTIVE
     assert subscription.plan == SubscriptionPlan.STARTER
-    assert subscription.amount == Decimal("2000.00")
+    assert subscription.amount == Decimal("900.00")
     assert subscription.current_period_start == invoice.period_start
     assert subscription.current_period_end == invoice.period_end
     assert subscription.next_billing_date == invoice.period_end + timedelta(1)

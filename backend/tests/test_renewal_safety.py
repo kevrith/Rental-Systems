@@ -37,12 +37,12 @@ async def test_units_added_after_the_notice_are_not_charged_this_time(
 ) -> None:
     subscription = await saved_card_org(db, owner)
     await _property_with_units(owner, 10)
-    await _told(db, subscription, "2000.00")
+    await _told(db, subscription, "900.00")
     await _property_with_units(owner, 5)
 
     await _renew(db, subscription)
 
-    assert [amount for _, amount in paystack.charges] == [Decimal("2000.00")]
+    assert [amount for _, amount in paystack.charges] == [Decimal("900.00")]
 
 
 async def test_units_removed_after_the_notice_lower_the_charge(
@@ -50,12 +50,12 @@ async def test_units_removed_after_the_notice_lower_the_charge(
 ) -> None:
     subscription = await saved_card_org(db, owner)
     units = await _property_with_units(owner, 13)
-    await _told(db, subscription, "2450.00")
+    await _told(db, subscription, "1110.00")
     assert (await owner.delete(f"/api/v1/units/{units[0]['id']}")).status_code in (200, 204)
 
     await _renew(db, subscription)
 
-    assert [amount for _, amount in paystack.charges] == [Decimal("2300.00")]
+    assert [amount for _, amount in paystack.charges] == [Decimal("1040.00")]
 
 
 async def _pending_renewal(db, owner: Actor, paystack: FakePaystack):

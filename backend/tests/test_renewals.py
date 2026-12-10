@@ -86,12 +86,12 @@ async def _noticed(db, subscription, amount: str) -> None:
 async def test_a_payer_who_was_told_is_charged_the_extras(owner: Actor, db, paystack) -> None:
     subscription = await saved_card_org(db, owner)
     await _property_with_units(owner, 13)
-    await _noticed(db, subscription, "2450.00")
+    await _noticed(db, subscription, "1110.00")
 
     assert await _renew(db, subscription) == "charged"
 
-    assert [amount for _, amount in paystack.charges] == [Decimal("2450.00")]
-    assert subscription.amount == Decimal("2000.00")
+    assert [amount for _, amount in paystack.charges] == [Decimal("1110.00")]
+    assert subscription.amount == Decimal("900.00")
 
 
 async def test_a_payer_who_was_not_told_is_charged_the_plan_price(owner: Actor, db, paystack) -> None:
@@ -100,20 +100,20 @@ async def test_a_payer_who_was_not_told_is_charged_the_plan_price(owner: Actor, 
 
     await _renew(db, subscription)
 
-    assert [amount for _, amount in paystack.charges] == [Decimal("2000.00")]
+    assert [amount for _, amount in paystack.charges] == [Decimal("900.00")]
 
 
 async def test_a_retry_keeps_the_amount(owner: Actor, db, paystack) -> None:
     subscription = await saved_card_org(db, owner)
     await _property_with_units(owner, 12)
-    await _noticed(db, subscription, "2300.00")
+    await _noticed(db, subscription, "1040.00")
     paystack.charge_answer = paystack_service.PaystackError("Declined")
     assert await _renew(db, subscription) == "failed"
     await _property_with_units(owner, 3)  # more units after the first try
 
     await _renew(db, subscription)
 
-    assert [amount for _, amount in paystack.charges] == [Decimal("2300.00")] * 2
+    assert [amount for _, amount in paystack.charges] == [Decimal("1040.00")] * 2
 
 
 @pytest.mark.parametrize("answer", ["pending", "unreachable"])

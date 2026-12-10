@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.access import today_nairobi
 from app.core.config import settings
+from app.core.plans import PLAN_PRICES, PlanPrice
 from app.models.organization import SubscriptionPlan
 from app.models.subscription import BillingInterval, SubscriptionInvoice
 from app.models.user import User
@@ -73,14 +74,21 @@ async def test_checkout_asks_for_the_plan_and_the_extra_units(owner: Actor, db, 
     response = await _checkout(owner, "starter")
 
     assert response.status_code == 200, response.text
-    assert Decimal(response.json()["amount"]) == Decimal("2450")
+    assert Decimal(response.json()["amount"]) == Decimal("1110")
     assert response.json()["extra_units"] == 3
-    assert asked[0]["amount"] == Decimal("2450")
+    assert asked[0]["amount"] == Decimal("1110")
     assert asked[0]["channels"] == ["card", "mobile_money"]
-    assert (await _invoice(db, owner)).amount == Decimal("2450")
+    assert (await _invoice(db, owner)).amount == Decimal("1110")
 
 
-async def test_an_amount_over_the_mpesa_limit_is_card_only(owner: Actor, asked) -> None:
+async def test_an_amount_over_the_mpesa_limit_is_card_only(owner: Actor, asked, monkeypatch) -> None:
+    # No published plan costs more than M-PESA allows, so make one that does.
+    monkeypatch.setitem(
+        PLAN_PRICES,
+        SubscriptionPlan.BUSINESS,
+        PlanPrice(Decimal("20000.00"), Decimal("200000.00"), 250, Decimal("25.00")),
+    )
+
     response = await _checkout(owner, "business", "annual")
 
     assert response.status_code == 200, response.text
@@ -96,8 +104,8 @@ async def test_the_subscription_keeps_the_plan_price_not_this_total(owner: Actor
     await subscription_service.mark_paid(db, invoice, paid_at=None)
     await db.commit()
 
-    assert invoice.amount == Decimal("2450")
-    assert invoice.subscription.amount == Decimal("2000")
+    assert invoice.amount == Decimal("1110")
+    assert invoice.subscription.amount == Decimal("900")
 
 
 async def test_the_price_for_each_plan_is_shown_before_paying(owner: Actor) -> None:
@@ -109,10 +117,10 @@ async def test_the_price_for_each_plan_is_shown_before_paying(owner: Actor) -> N
     rows = {row["plan"]: row for row in response.json()}
     starter = rows["starter"]
     assert (starter["units"], starter["included"], starter["extra_units"]) == (13, 10, 3)
-    assert Decimal(starter["extra_unit_monthly"]) == Decimal("150")
-    assert Decimal(starter["monthly"]["extra_cost"]) == Decimal("450")
-    assert Decimal(starter["monthly"]["total"]) == Decimal("2450")
-    assert Decimal(starter["annual"]["total"]) == Decimal("24500")
+    assert Decimal(starter["extra_unit_monthly"]) == Decimal("70")
+    assert Decimal(starter["monthly"]["extra_cost"]) == Decimal("210")
+    assert Decimal(starter["monthly"]["total"]) == Decimal("1110")
+    assert Decimal(starter["annual"]["total"]) == Decimal("11100")
     assert rows["professional"]["extra_units"] == 0
 
 

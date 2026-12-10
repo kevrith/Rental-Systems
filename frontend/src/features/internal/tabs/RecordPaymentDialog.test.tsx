@@ -100,13 +100,13 @@ describe('Record payment: the amount', () => {
     const user = userEvent.setup()
     renderDialog()
 
-    expect(amount().value).toBe('2000')
+    expect(amount().value).toBe('900')
     await user.selectOptions(screen.getByLabelText('Months'), '3')
-    expect(amount().value).toBe('6000')
+    expect(amount().value).toBe('2700')
     await user.selectOptions(screen.getByLabelText('Plan'), 'professional')
-    expect(amount().value).toBe('24000')
+    expect(amount().value).toBe('10500')
     await user.selectOptions(screen.getByLabelText('Billing'), 'annual')
-    expect(amount().value).toBe('80000')
+    expect(amount().value).toBe('35000')
     expect(screen.queryByLabelText('Months')).toBeNull()
   })
 
@@ -142,7 +142,7 @@ describe('Record payment: what it will give', () => {
     await user.selectOptions(screen.getByLabelText('Months'), '3')
 
     expect(await screen.findByText(`Paid until ${shortDate('2027-04-28')}`)).toBeInTheDocument()
-    expect(previews.at(-1)).toMatchObject({ months: 3, amount: '6000' })
+    expect(previews.at(-1)).toMatchObject({ months: 3, amount: '2700' })
   })
 
   it('says when the days start only after a trial ends', async () => {
@@ -193,7 +193,7 @@ describe('Record payment: saving', () => {
       plan: 'starter',
       interval: 'monthly',
       months: 3,
-      amount: '6000',
+      amount: '2700',
       method: 'mpesa',
       reference: 'QK12AB34',
       received_on: todayInNairobi(),

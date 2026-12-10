@@ -26,9 +26,9 @@ class PlanPrice:
 # Annual is ten months' money for twelve months' service — the "two months free"
 # the pricing page promises.
 PLAN_PRICES: dict[SubscriptionPlan, PlanPrice] = {
-    SubscriptionPlan.STARTER: PlanPrice(Decimal("2000.00"), Decimal("20000.00"), 10, Decimal("150.00")),
-    SubscriptionPlan.PROFESSIONAL: PlanPrice(Decimal("8000.00"), Decimal("80000.00"), 50, Decimal("120.00")),
-    SubscriptionPlan.BUSINESS: PlanPrice(Decimal("20000.00"), Decimal("200000.00"), 200, Decimal("100.00")),
+    SubscriptionPlan.STARTER: PlanPrice(Decimal("900.00"), Decimal("9000.00"), 10, Decimal("70.00")),
+    SubscriptionPlan.PROFESSIONAL: PlanPrice(Decimal("3500.00"), Decimal("35000.00"), 100, Decimal("40.00")),
+    SubscriptionPlan.BUSINESS: PlanPrice(Decimal("7500.00"), Decimal("75000.00"), 250, Decimal("25.00")),
 }
 
 # Annual billing charges each extra unit for ten months, like the plan itself.
