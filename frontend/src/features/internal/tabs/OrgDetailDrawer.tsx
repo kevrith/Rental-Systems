@@ -18,7 +18,7 @@ import {
   Td,
   Th,
 } from '@/components/ui'
-import { amount, errorMessage, humanize, relative, shortDate } from '@/lib/format'
+import { amount, errorMessage, humanize, paymentMethod, relative, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 
 type DrawerTab = 'units' | 'tenants' | 'payments' | 'demo'
@@ -418,7 +418,7 @@ function PaymentsPane({ orgId }: { orgId: string }) {
           <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
             <Td className="font-mono text-xs text-slate-500">{p.reference_code}</Td>
             <Td className="tabular-nums font-medium text-slate-900 dark:text-slate-100">{amount(Number(p.amount))}</Td>
-            <Td className="text-sm text-slate-600 dark:text-slate-400">{humanize(p.method)}</Td>
+            <Td className="text-sm text-slate-600 dark:text-slate-400">{paymentMethod(p.method)}</Td>
             <Td><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{humanize(p.status)}</Badge></Td>
             <Td className="text-xs text-slate-400">{p.paid_at ? relative(p.paid_at) : '—'}</Td>
           </tr>

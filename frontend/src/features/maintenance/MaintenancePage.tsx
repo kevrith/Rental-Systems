@@ -109,7 +109,7 @@ export function MaintenancePage() {
             </Tab>
           ))}
         </Tabs>
-        <Select
+        <Select aria-label="Filter by priority"
           className="w-auto min-w-36"
           value={priority}
           onChange={(event) => setPriority(event.target.value)}

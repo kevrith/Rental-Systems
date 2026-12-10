@@ -175,7 +175,7 @@ export function ArrearsPage() {
       <Card className="mb-5">
         <CardHeader>
           <CardTitle>Aging analysis</CardTitle>
-          <Select
+          <Select aria-label="Filter by property"
             className="w-auto min-w-40"
             value={propertyId}
             onChange={(event) => setPropertyId(event.target.value)}
@@ -254,7 +254,7 @@ export function ArrearsPage() {
                   <Td>
                     <Link
                       to={`/tenants/${row.tenant_id}`}
-                      className="font-medium text-brand-700 hover:underline"
+                      className="-my-2 inline-block py-2 font-medium text-brand-700 hover:underline"
                     >
                       {row.tenant_name}
                     </Link>

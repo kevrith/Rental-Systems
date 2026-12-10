@@ -71,7 +71,7 @@ export function VisitorLogPage() {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Select className="w-auto min-w-40" value={unitId} onChange={(event) => setUnitId(event.target.value)}>
+        <Select aria-label="Filter by unit" className="w-auto min-w-40" value={unitId} onChange={(event) => setUnitId(event.target.value)}>
           <option value="">All units</option>
           {units.data?.map((unit) => (
             <option key={unit.id} value={unit.id}>

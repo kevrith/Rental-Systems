@@ -18,7 +18,7 @@ import {
   Th,
   linkButtonClass,
 } from '@/components/ui'
-import { dateTime, humanize, kes } from '@/lib/format'
+import { dateTime, humanize, paymentMethod, kes } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
 
@@ -69,7 +69,7 @@ export function PaymentsPage() {
       <PendingApprovalPanel />
 
       <div className="mb-4 flex flex-wrap gap-3">
-        <Select
+        <Select aria-label="Filter by property"
           className="w-auto min-w-40"
           value={propertyId}
           onChange={(event) => setPropertyId(event.target.value)}
@@ -81,7 +81,7 @@ export function PaymentsPage() {
             </option>
           ))}
         </Select>
-        <Select
+        <Select aria-label="Filter by status"
           className="w-auto min-w-36"
           value={status}
           onChange={(event) => setStatus(event.target.value)}
@@ -137,7 +137,7 @@ export function PaymentsPage() {
                     </span>
                   </Td>
                   <Td className="font-medium">{kes(payment.amount)}</Td>
-                  <Td className="text-slate-600">{humanize(payment.method)}</Td>
+                  <Td className="text-slate-600">{paymentMethod(payment.method)}</Td>
                   <Td className="text-slate-600">
                     {payment.paid_at ? dateTime(payment.paid_at) : '—'}
                   </Td>

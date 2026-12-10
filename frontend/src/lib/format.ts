@@ -63,6 +63,11 @@ export function humanize(value: string | null | undefined): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
+/** A payment method for display: `mpesa` is "M-Pesa", the rest are humanized. */
+export function paymentMethod(value: string | null | undefined): string {
+  return value === 'mpesa' ? 'M-Pesa' : humanize(value)
+}
+
 export function initials(name: string | null | undefined): string {
   if (!name) return '?'
   const parts = name.trim().split(/\s+/).slice(0, 2)

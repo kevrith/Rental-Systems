@@ -40,7 +40,7 @@ import {
   Textarea,
 } from '@/components/ui'
 import { ListRow } from '@/components/ui/layout'
-import { dateTime, errorMessage, humanize, kes, shortDate } from '@/lib/format'
+import { dateTime, errorMessage, humanize, paymentMethod, kes, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 
 const CATEGORIES = ['plumbing', 'electrical', 'structural', 'appliance', 'security', 'other']
@@ -64,7 +64,7 @@ export function PortalPaymentsPage() {
             {payments.data.map((payment) => (
               <ListRow
                 key={payment.id}
-                title={payment.method === 'mpesa' ? 'M-Pesa' : humanize(payment.method)}
+                title={paymentMethod(payment.method)}
                 subtitle={
                   <>
                     {(payment.mpesa_receipt ?? payment.claimed_code) && (

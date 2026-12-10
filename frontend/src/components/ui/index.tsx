@@ -270,8 +270,13 @@ export function Label({ className, ...props }: LabelHTMLAttributes<HTMLLabelElem
   )
 }
 
+// Full width unless the caller picked a width of their own: the class joiner
+// cannot override one utility with another, so both would end up on the field
+// and `w-full` would win, stacking every filter bar into one column.
+const fieldWidth = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? undefined : 'w-full')
+
 const FIELD_BASE =
-  'w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 ' +
+  'rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 ' +
   'focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:bg-slate-50 disabled:text-slate-500 ' +
   'dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-500'
 
@@ -285,6 +290,7 @@ export const Input = forwardRef<
       aria-invalid={invalid || undefined}
       className={cn(
         FIELD_BASE,
+        fieldWidth(className),
         invalid
           ? 'border-danger-500 focus:border-danger-500'
           : 'border-slate-300 focus:border-brand-500 dark:border-slate-600',
@@ -305,6 +311,7 @@ export const Textarea = forwardRef<
       aria-invalid={invalid || undefined}
       className={cn(
         FIELD_BASE,
+        fieldWidth(className),
         'min-h-24 resize-y',
         invalid ? 'border-danger-500' : 'border-slate-300 focus:border-brand-500 dark:border-slate-600',
         className,
@@ -324,6 +331,7 @@ export const Select = forwardRef<
       aria-invalid={invalid || undefined}
       className={cn(
         FIELD_BASE,
+        fieldWidth(className),
         'appearance-none bg-[length:1rem] bg-[right_0.6rem_center] bg-no-repeat pr-9',
         "bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2364748b'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z' clip-rule='evenodd'/%3E%3C/svg%3E\")]",
         invalid ? 'border-danger-500' : 'border-slate-300 focus:border-brand-500 dark:border-slate-600',

@@ -27,7 +27,7 @@ import {
   Textarea,
   linkButtonClass,
 } from '@/components/ui'
-import { errorMessage, humanize, kes, shortDate, today } from '@/lib/format'
+import { errorMessage, humanize, paymentMethod, kes, shortDate, today } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
 
@@ -234,7 +234,7 @@ export function TenancyDetailPage() {
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-900">{kes(payment.amount)}</p>
                       <p className="text-xs text-slate-500">
-                        {humanize(payment.method)}
+                        {paymentMethod(payment.method)}
                         {payment.mpesa_receipt && ` · ${payment.mpesa_receipt}`} ·{' '}
                         {shortDate(payment.payment_date)}
                       </p>
@@ -285,7 +285,7 @@ export function TenancyDetailPage() {
               />
               <Detail label="Rent due" value={`Day ${record.billing_day} of each month`} />
               <Detail label="Notice period" value={`${record.notice_period_days} days`} />
-              <Detail label="Payment method" value={humanize(record.payment_method)} />
+              <Detail label="Payment method" value={paymentMethod(record.payment_method)} />
               {record.move_out_date && (
                 <Detail label="Move-out date" value={shortDate(record.move_out_date)} />
               )}

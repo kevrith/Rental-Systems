@@ -15,7 +15,7 @@ import {
   PageLoader,
   linkButtonClass,
 } from '@/components/ui'
-import { dateTime, errorMessage, humanize, kes, shortDate } from '@/lib/format'
+import { dateTime, errorMessage, humanize, paymentMethod, kes, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 
 export function PaymentDetailPage() {
@@ -42,7 +42,7 @@ export function PaymentDetailPage() {
     <div className="mx-auto max-w-2xl">
       <PageHeader
         title={kes(record.amount)}
-        description={`${record.reference_code} · ${humanize(record.method)}`}
+        description={`${record.reference_code} · ${paymentMethod(record.method)}`}
         backTo="/payments"
         backLabel="All payments"
         actions={
@@ -70,7 +70,7 @@ export function PaymentDetailPage() {
           </CardHeader>
           <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Detail label="Amount" value={kes(record.amount)} />
-            <Detail label="Method" value={humanize(record.method)} />
+            <Detail label="Method" value={paymentMethod(record.method)} />
             <Detail label="Date received" value={shortDate(record.payment_date)} />
             <Detail label="Confirmed at" value={record.paid_at ? dateTime(record.paid_at) : '—'} />
             {record.mpesa_receipt && (

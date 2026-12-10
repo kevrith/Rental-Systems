@@ -20,7 +20,7 @@ export function PageHeader({
       {backTo && (
         <Link
           to={backTo}
-          className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800"
+          className="-ml-1 mb-1 inline-flex min-h-10 items-center gap-1 pr-3 text-sm text-slate-500 hover:text-slate-800"
         >
           <ChevronLeft className="h-4 w-4" />
           {backLabel}

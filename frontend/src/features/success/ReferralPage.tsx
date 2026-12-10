@@ -72,7 +72,7 @@ export function ReferralPage() {
         <CardBody>
           <Field label="Your referral link">
             <div className="flex gap-2">
-              <Input readOnly value={data.referral_link} />
+              <Input aria-label="Your referral link" readOnly value={data.referral_link} />
               <Button
                 type="button"
                 variant="secondary"

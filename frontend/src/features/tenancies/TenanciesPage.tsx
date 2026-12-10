@@ -70,7 +70,7 @@ export function TenanciesPage() {
           ))}
         </Tabs>
 
-        <Select
+        <Select aria-label="Filter by expiry"
           className="w-auto min-w-44"
           value={expiringWithin}
           onChange={(event) => setExpiringWithin(event.target.value)}

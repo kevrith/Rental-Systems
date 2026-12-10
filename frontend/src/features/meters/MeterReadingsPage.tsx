@@ -90,7 +90,7 @@ export function MeterReadingsPage() {
       )}
 
       <div className="mb-4">
-        <Select
+        <Select aria-label="Filter by meter type"
           className="w-auto min-w-36"
           value={meterType}
           onChange={(event) => setMeterType(event.target.value)}
@@ -127,7 +127,7 @@ export function MeterReadingsPage() {
                   <Td>
                     <Link
                       to={`/units/${reading.unit_id}`}
-                      className="font-medium text-brand-700 hover:underline"
+                      className="-m-2 inline-block p-2 font-medium text-brand-700 hover:underline"
                     >
                       {reading.unit_number}
                     </Link>

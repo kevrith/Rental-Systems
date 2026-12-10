@@ -52,7 +52,7 @@ export function InvoicesPage() {
       />
 
       <div className="mb-4 flex flex-wrap gap-3">
-        <Select
+        <Select aria-label="Filter by property"
           className="w-auto min-w-40"
           value={propertyId}
           onChange={(event) => setPropertyId(event.target.value)}
@@ -64,7 +64,7 @@ export function InvoicesPage() {
             </option>
           ))}
         </Select>
-        <Select
+        <Select aria-label="Filter by status"
           className="w-auto min-w-36"
           value={status}
           onChange={(event) => setStatus(event.target.value)}

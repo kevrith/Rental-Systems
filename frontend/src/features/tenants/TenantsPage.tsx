@@ -87,14 +87,14 @@ export function TenantsPage() {
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="relative min-w-56 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <Input
+          <Input aria-label="Search by name, phone, ID, unit or property"
             className="pl-9"
             placeholder="Search by name, phone, ID, unit or property"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <Select
+        <Select aria-label="Filter by property"
           className="w-auto min-w-40"
           value={propertyId}
           onChange={(event) => setPropertyId(event.target.value)}
@@ -106,7 +106,7 @@ export function TenantsPage() {
             </option>
           ))}
         </Select>
-        <Select
+        <Select aria-label="Filter by status"
           className="w-auto min-w-36"
           value={status}
           onChange={(event) => setStatus(event.target.value)}
@@ -156,7 +156,7 @@ export function TenantsPage() {
                   <Td>
                     <Link
                       to={`/tenants/${tenant.id}`}
-                      className="font-medium text-brand-700 hover:underline"
+                      className="-my-2 inline-block py-2 font-medium text-brand-700 hover:underline"
                     >
                       {tenant.full_name}
                     </Link>

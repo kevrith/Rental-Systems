@@ -37,7 +37,7 @@ import {
   TENANCY_STATUS_TONE,
   linkButtonClass,
 } from '@/components/ui'
-import { dateTime, errorMessage, humanize, kes, shortDate } from '@/lib/format'
+import { dateTime, errorMessage, humanize, paymentMethod, kes, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 import { useAuthStore } from '@/store/auth-store'
 
@@ -278,7 +278,7 @@ export function TenantDetailPage() {
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-slate-900">{kes(payment.amount)}</p>
                         <p className="text-xs text-slate-500">
-                          {humanize(payment.method)} · {payment.reference_code} ·{' '}
+                          {paymentMethod(payment.method)} · {payment.reference_code} ·{' '}
                           {shortDate(payment.payment_date)}
                         </p>
                       </div>

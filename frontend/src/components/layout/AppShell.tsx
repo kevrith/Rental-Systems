@@ -54,6 +54,7 @@ import { HelpPanel } from '@/features/success/HelpPanel'
 import { MilestoneCelebration } from '@/features/success/MilestoneCelebration'
 import { NpsPopup } from '@/features/success/NpsPopup'
 import { OnboardingWizard } from '@/features/success/OnboardingWizard'
+import { pageTitle } from '@/lib/page-title'
 import { useInactivityLogout } from '@/hooks/use-inactivity-logout'
 import { cn } from '@/lib/cn'
 import { initials } from '@/lib/format'
@@ -319,6 +320,10 @@ export function AppShell() {
   const [helpOpen, setHelpOpen] = useState(false)
 
   useInactivityLogout()
+
+  useEffect(() => {
+    document.title = pageTitle(location.pathname)
+  }, [location.pathname])
 
   // Prompts and pop-ups are for the customer to answer, not for staff looking.
   const viewing = getViewAs() !== null

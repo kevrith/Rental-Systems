@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Alert, Badge, Button, Dialog, EmptyState, Field, Input } from '@/components/ui'
+import { Alert, Badge, Button, Dialog, EmptyState, Field, Input, Select } from '@/components/ui'
 
 /**
  * These are the primitives every screen is built out of, so a regression here
@@ -190,5 +190,27 @@ describe('Dialog', () => {
     // A dialog that leaves the body locked makes the whole page unscrollable
     // on a phone, which is the device most of this product is used on.
     expect(document.body.style.overflow).not.toBe('hidden')
+  })
+})
+
+describe('field width', () => {
+  it('fills its row by default', () => {
+    render(<Select aria-label="Status" />)
+
+    expect(screen.getByLabelText('Status')).toHaveClass('w-full')
+  })
+
+  it('gives way to a width the caller chose, so filters can sit side by side', () => {
+    render(<Select aria-label="Status" className="w-auto min-w-36" />)
+
+    const select = screen.getByLabelText('Status')
+    expect(select).toHaveClass('w-auto')
+    expect(select).not.toHaveClass('w-full')
+  })
+
+  it('keeps full width when only a larger-screen width is given', () => {
+    render(<Input aria-label="Search" className="sm:w-64" />)
+
+    expect(screen.getByLabelText('Search')).toHaveClass('w-full', 'sm:w-64')
   })
 })

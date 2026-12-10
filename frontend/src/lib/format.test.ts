@@ -6,6 +6,7 @@ import {
   errorMessage,
   humanize,
   initials,
+  paymentMethod,
   kes,
   relative,
   shortDate,
@@ -158,5 +159,20 @@ describe('errorMessage', () => {
   it('does not return an empty validation list as a message', () => {
     const error = { response: { data: { detail: [] } } }
     expect(errorMessage(error)).toBe('Something went wrong. Please try again.')
+  })
+})
+
+describe('paymentMethod', () => {
+  it('spells M-Pesa the way Safaricom does', () => {
+    expect(paymentMethod('mpesa')).toBe('M-Pesa')
+  })
+
+  it('humanizes every other method', () => {
+    expect(paymentMethod('bank_transfer')).toBe('Bank transfer')
+    expect(paymentMethod('cash')).toBe('Cash')
+  })
+
+  it('shows a dash when there is no method', () => {
+    expect(paymentMethod(null)).toBe('—')
   })
 })

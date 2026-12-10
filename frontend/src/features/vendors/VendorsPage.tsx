@@ -97,14 +97,14 @@ export function VendorsPage() {
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <Input
+          <Input aria-label="Search by name, company or phone"
             className="pl-9"
             placeholder="Search by name, company or phone"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <Select
+        <Select aria-label="Filter by specialty"
           className="w-auto min-w-44"
           value={specialty}
           onChange={(event) => setSpecialty(event.target.value)}
