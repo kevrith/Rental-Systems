@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import OrgContext, accessible_property_ids, assert_in_org
 from app.core import crypto
+from app.models.audit import AuditLog
 from app.models.billing import Invoice, InvoiceStatus
 from app.models.customer_success import MilestoneKey
 from app.models.developer import WebhookEvent
@@ -48,18 +49,36 @@ LIVE_TENANCY_STATUSES = [
 ]
 
 
+def _caretaker_can_see(context: OrgContext, allowed: list[uuid.UUID]):
+    """A caretaker sees a tenant who lives in a property they are assigned to, and
+    one they added themselves who has not been put in a unit yet.
+
+    Without the second half a caretaker who adds a tenant is refused the page
+    they are sent to straight afterwards, because a new tenant has no tenancy.
+    It ends the moment the tenant is placed: from then on only the property
+    decides.
+    """
+    in_assigned_property = Tenant.id.in_(
+        select(Tenancy.tenant_id).join(Unit, Unit.id == Tenancy.unit_id).where(Unit.property_id.in_(allowed))
+    )
+    not_placed_yet = ~Tenant.id.in_(select(Tenancy.tenant_id))
+    added_by_them = Tenant.id.in_(
+        select(AuditLog.entity_id).where(
+            AuditLog.organization_id == context.organization_id,
+            AuditLog.action == "tenant.created",
+            AuditLog.entity_type == "tenant",
+            AuditLog.user_id == context.user.id,
+        )
+    )
+    return in_assigned_property | (not_placed_yet & added_by_them)
+
+
 async def _scope_tenants(db: AsyncSession, context: OrgContext, query: Select) -> Select:
-    """Caretakers only see tenants who live in a property they are assigned to."""
+    """Caretakers only see tenants in their properties, plus ones they added and not yet placed."""
     query = query.where(Tenant.organization_id == context.organization_id)
     allowed = await accessible_property_ids(db, context)
     if allowed is not None:
-        query = query.where(
-            Tenant.id.in_(
-                select(Tenancy.tenant_id)
-                .join(Unit, Unit.id == Tenancy.unit_id)
-                .where(Unit.property_id.in_(allowed))
-            )
-        )
+        query = query.where(_caretaker_can_see(context, allowed))
     return query
 
 
@@ -178,10 +197,7 @@ async def get_tenant(db: AsyncSession, context: OrgContext, tenant_id: uuid.UUID
     allowed = await accessible_property_ids(db, context)
     if allowed is not None:
         visible = await db.scalar(
-            select(Tenancy.id)
-            .join(Unit, Unit.id == Tenancy.unit_id)
-            .where(Tenancy.tenant_id == record.id, Unit.property_id.in_(allowed))
-            .limit(1)
+            select(Tenant.id).where(Tenant.id == record.id, _caretaker_can_see(context, allowed))
         )
         if not visible:
             raise HTTPException(
