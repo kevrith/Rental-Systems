@@ -24,6 +24,7 @@ from app.schemas.property import (
     PropertyUpdate,
     UnitBulkCreate,
     UnitCreate,
+    UnitMixedCreate,
     UnitStatusUpdate,
     UnitUpdate,
 )
@@ -288,11 +289,51 @@ async def bulk_create_units(
     await get_property(db, context, payload.property_id)
 
     numbers = payload.unit_numbers()
+    await _assert_numbers_free(db, payload.property_id, numbers)
+
+    shared = payload.model_dump(
+        exclude={"property_id", "count", "name_prefix", "start_number", "number_padding"}
+    )
+    rows = [{**shared, "unit_number": unit_number} for unit_number in numbers]
+    return await _insert_units(
+        db,
+        context,
+        payload.property_id,
+        rows,
+        request,
+        f"Bulk-created {len(rows)} units ({numbers[0]}–{numbers[-1]})",
+    )
+
+
+async def bulk_create_mixed_units(
+    db: AsyncSession, context: OrgContext, payload: UnitMixedCreate, request: Request | None = None
+) -> list[Unit]:
+    """Create a property's units in one go, each with its own type and rent.
+
+    All or nothing: a single clashing name refuses the whole request, so a
+    building is never left half set up.
+    """
+    await get_property(db, context, payload.property_id)
+
+    numbers = [item.unit_number for item in payload.units]
+    await _assert_numbers_free(db, payload.property_id, numbers)
+
+    rows = [item.model_dump() for item in payload.units]
+    return await _insert_units(
+        db,
+        context,
+        payload.property_id,
+        rows,
+        request,
+        f"Set up {len(rows)} units ({numbers[0]}–{numbers[-1]})",
+    )
+
+
+async def _assert_numbers_free(db: AsyncSession, property_id: uuid.UUID, numbers: list[str]) -> None:
+    """Refuse when any name is already used on the property, archived units included."""
     taken = set(
         await db.scalars(
-            select(Unit.unit_number).where(
-                Unit.property_id == payload.property_id, Unit.unit_number.in_(numbers)
-            )
+            select(Unit.unit_number).where(Unit.property_id == property_id, Unit.unit_number.in_(numbers))
         )
     )
     if taken:
@@ -302,18 +343,24 @@ async def bulk_create_units(
             detail=f"These unit numbers already exist: {preview}" + (" …" if len(taken) > 5 else ""),
         )
 
-    shared = payload.model_dump(
-        exclude={"property_id", "count", "name_prefix", "start_number", "number_padding"}
-    )
+
+async def _insert_units(
+    db: AsyncSession,
+    context: OrgContext,
+    property_id: uuid.UUID,
+    rows: list[dict],
+    request: Request | None,
+    summary: str,
+) -> list[Unit]:
+    """Insert one unit per row, with a reference each and a single audit entry."""
     created: list[Unit] = []
-    for unit_number in numbers:
+    for row in rows:
         reference = await reference_service.generate_reference(db, Unit, context.organization_id, "UNT")
         unit = Unit(
             organization_id=context.organization_id,
-            property_id=payload.property_id,
+            property_id=property_id,
             reference_code=reference,
-            unit_number=unit_number,
-            **shared,
+            **row,
         )
         db.add(unit)
         created.append(unit)
@@ -324,9 +371,9 @@ async def bulk_create_units(
         organization_id=context.organization_id,
         action="unit.bulk_created",
         entity_type="property",
-        entity_id=payload.property_id,
+        entity_id=property_id,
         actor=context.user,
-        summary=f"Bulk-created {len(created)} units ({numbers[0]}–{numbers[-1]})",
+        summary=summary,
         request=request,
     )
     await db.commit()

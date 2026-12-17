@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.property import LateFeeType, PropertyType, UnitStatus
 from app.models.service_charge import UseClass
@@ -150,6 +150,36 @@ class UnitBulkCreate(BaseModel):
             text = str(value).zfill(self.number_padding) if self.number_padding else str(value)
             numbers.append(f"{self.name_prefix}{text}")
         return numbers
+
+
+class UnitMixedItem(UnitBase):
+    """One fully specified unit in a mixed setup; its name is trimmed."""
+
+    @field_validator("unit_number", mode="before")
+    @classmethod
+    def _strip_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class UnitMixedCreate(BaseModel):
+    """'This building has bedsitters and two-bedrooms, each with its own rent.'"""
+
+    property_id: uuid.UUID
+    units: list[UnitMixedItem] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def _names_are_unique(self) -> "UnitMixedCreate":
+        seen: set[str] = set()
+        repeated: list[str] = []
+        for item in self.units:
+            if item.unit_number in seen and item.unit_number not in repeated:
+                repeated.append(item.unit_number)
+            seen.add(item.unit_number)
+        if repeated:
+            raise ValueError(
+                "Repeated unit names: " + ", ".join(repeated[:5]) + (" …" if len(repeated) > 5 else "")
+            )
+        return self
 
 
 class UnitUpdate(BaseModel):

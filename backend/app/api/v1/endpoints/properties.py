@@ -21,6 +21,7 @@ from app.schemas.property import (
     UnitBulkCreate,
     UnitCreate,
     UnitDetail,
+    UnitMixedCreate,
     UnitRead,
     UnitStatusUpdate,
     UnitUpdate,
@@ -169,6 +170,17 @@ async def bulk_create_units(
     db: AsyncSession = Depends(get_db),
 ) -> BulkCreateResult:
     units = await property_service.bulk_create_units(db, context, payload, request)
+    return BulkCreateResult(created=len(units), units=[UnitRead.model_validate(u) for u in units])
+
+
+@units_router.post("/bulk-mixed", response_model=BulkCreateResult, status_code=status.HTTP_201_CREATED)
+async def bulk_create_mixed_units(
+    payload: UnitMixedCreate,
+    request: Request,
+    context: OrgContext = Depends(require_write(Permission.UNIT_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+) -> BulkCreateResult:
+    units = await property_service.bulk_create_mixed_units(db, context, payload, request)
     return BulkCreateResult(created=len(units), units=[UnitRead.model_validate(u) for u in units])
 
 
