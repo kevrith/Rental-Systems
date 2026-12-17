@@ -6,6 +6,7 @@ import {
   Building2,
   FolderOpen,
   Layers,
+  ListPlus,
   MapPin,
   Pencil,
   Scale,
@@ -180,6 +181,13 @@ export function PropertyDetailPage() {
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add unit
+                  </Link>
+                  <Link
+                    to={`/units/setup?property_id=${propertyId}`}
+                    className={linkButtonClass('outline', 'sm')}
+                  >
+                    <ListPlus className="h-3.5 w-3.5" />
+                    Set up units
                   </Link>
                   <Link
                     to={`/units/bulk?property_id=${propertyId}`}

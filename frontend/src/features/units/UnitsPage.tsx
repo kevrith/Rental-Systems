@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ClipboardList, Layers, Plus, Search } from 'lucide-react'
+import { ClipboardList, Layers, ListPlus, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -56,6 +56,10 @@ export function UnitsPage() {
         actions={
           canManage && (
             <>
+              <Link to="/units/setup" className={linkButtonClass('outline')}>
+                <ListPlus className="h-4 w-4" />
+                Set up units
+              </Link>
               <Link to="/units/bulk" className={linkButtonClass('outline')}>
                 <Layers className="h-4 w-4" />
                 Add many

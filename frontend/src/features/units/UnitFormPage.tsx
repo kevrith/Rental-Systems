@@ -25,10 +25,7 @@ import {
 import { errorMessage, humanize, kes } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
 
-const UNIT_TYPES = [
-  'Bedsitter', 'Single room', 'Studio', '1 bedroom', '2 bedroom', '3 bedroom', '4 bedroom',
-  'Maisonette', 'Bungalow', 'Shop', 'Office', 'Godown', 'Stall',
-]
+import { UNIT_TYPES } from './unit-setup'
 
 const USE_CLASSES = [
   'office',

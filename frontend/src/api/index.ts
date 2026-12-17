@@ -226,6 +226,8 @@ export const unitsApi = {
   get: (id: string) => get<UnitDetail>(`/units/${id}`),
   create: (body: unknown) => post<Unit>('/units', body),
   bulkCreate: (body: unknown) => post<{ created: number; units: Unit[] }>('/units/bulk', body),
+  bulkCreateMixed: (body: unknown) =>
+    post<{ created: number; units: Unit[] }>('/units/bulk-mixed', body),
   update: (id: string, body: unknown) => patch<Unit>(`/units/${id}`, body),
   setStatus: (id: string, body: unknown) => patch<Unit>(`/units/${id}/status`, body),
   archive: (id: string) => del<Unit>(`/units/${id}`),

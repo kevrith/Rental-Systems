@@ -160,6 +160,9 @@ const ApprovalsPage = lazy(() =>
 const BulkUnitsPage = lazy(() =>
   import('@/features/units/UnitFormPage').then((m) => ({ default: m.BulkUnitsPage })),
 )
+const UnitSetupPage = lazy(() =>
+  import('@/features/units/UnitSetupPage').then((m) => ({ default: m.UnitSetupPage })),
+)
 const CaretakerHomePage = lazy(() =>
   import('@/features/caretaker/CaretakerHomePage').then((m) => ({ default: m.CaretakerHomePage })),
 )
@@ -518,6 +521,7 @@ function App() {
             <Route path="/units" element={<UnitsPage />} />
             <Route path="/units/new" element={<UnitFormPage />} />
             <Route path="/units/bulk" element={<BulkUnitsPage />} />
+            <Route path="/units/setup" element={<UnitSetupPage />} />
             <Route path="/units/:unitId" element={<UnitDetailPage />} />
             <Route path="/units/:unitId/edit" element={<UnitFormPage />} />
 
