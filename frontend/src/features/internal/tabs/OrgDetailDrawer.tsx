@@ -137,7 +137,7 @@ function UnitsPane({ orgId }: { orgId: string }) {
       {rows.length === 0 ? (
         <EmptyState title="No units" description="This org has no units yet." />
       ) : (
-        <Table>
+        <Table stack>
           <thead>
             <tr>
               <Th>Unit</Th>
@@ -152,15 +152,15 @@ function UnitsPane({ orgId }: { orgId: string }) {
           <tbody>
             {rows.map((u) => (
               <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                <Td className="font-medium text-slate-900 dark:text-slate-100">{u.unit_number}</Td>
-                <Td className="text-sm text-slate-600 dark:text-slate-400">{u.property_name ?? '—'}</Td>
-                <Td className="text-sm text-slate-500">{u.unit_type ?? '—'}{u.bedrooms ? ` · ${u.bedrooms}br` : ''}</Td>
-                <Td className="tabular-nums text-slate-700 dark:text-slate-300">{amount(Number(u.monthly_rent))}</Td>
-                <Td><Badge tone={STATUS_TONE[u.status] ?? 'neutral'}>{humanize(u.status)}</Badge></Td>
-                <Td className="text-xs text-slate-400">{shortDate(u.created_at)}</Td>
+                <Td label="Unit" className="font-medium text-slate-900 dark:text-slate-100">{u.unit_number}</Td>
+                <Td label="Property" className="text-sm text-slate-600 dark:text-slate-400">{u.property_name ?? '—'}</Td>
+                <Td label="Type" className="text-sm text-slate-500">{u.unit_type ?? '—'}{u.bedrooms ? ` · ${u.bedrooms}br` : ''}</Td>
+                <Td label="Rent" className="tabular-nums text-slate-700 dark:text-slate-300">{amount(Number(u.monthly_rent))}</Td>
+                <Td label="Status"><Badge tone={STATUS_TONE[u.status] ?? 'neutral'}>{humanize(u.status)}</Badge></Td>
+                <Td label="Added" className="text-xs text-slate-400">{shortDate(u.created_at)}</Td>
                 <Td>
                   <div className="flex gap-1">
-                    <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(u.id)} />
+                    <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} aria-label={`Edit unit ${u.unit_number}`} onClick={() => setEditing(u.id)} />
                     <Button
                       size="sm" variant="ghost"
                       icon={<Trash2 className="h-3.5 w-3.5 text-danger-500" />}
@@ -297,7 +297,7 @@ function TenantsPane({ orgId }: { orgId: string }) {
       {rows.length === 0 ? (
         <EmptyState title="No tenants" description="This org has no tenants yet." />
       ) : (
-        <Table>
+        <Table stack>
           <thead>
             <tr>
               <Th>Name</Th>
@@ -310,13 +310,13 @@ function TenantsPane({ orgId }: { orgId: string }) {
           <tbody>
             {rows.map((t) => (
               <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                <Td className="font-medium text-slate-900 dark:text-slate-100">{t.full_name}</Td>
-                <Td className="text-sm text-slate-600 dark:text-slate-400">{t.phone_number}</Td>
-                <Td className="text-sm text-slate-500">{t.email ?? '—'}</Td>
-                <Td className="text-xs text-slate-400">{shortDate(t.created_at)}</Td>
+                <Td label="Name" className="font-medium text-slate-900 dark:text-slate-100">{t.full_name}</Td>
+                <Td label="Phone" className="text-sm text-slate-600 dark:text-slate-400">{t.phone_number}</Td>
+                <Td label="Email" className="text-sm text-slate-500">{t.email ?? '—'}</Td>
+                <Td label="Added" className="text-xs text-slate-400">{shortDate(t.created_at)}</Td>
                 <Td>
                   <div className="flex gap-1">
-                    <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(t.id)} />
+                    <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} aria-label={`Edit ${t.full_name}`} onClick={() => setEditing(t.id)} />
                     <Button
                       size="sm" variant="ghost"
                       icon={<Trash2 className="h-3.5 w-3.5 text-danger-500" />}
@@ -408,7 +408,7 @@ function PaymentsPane({ orgId }: { orgId: string }) {
   if (q.isPending) return <PageLoader />
   if (!q.data?.length) return <EmptyState title="No payments" description="This org has no payments yet." />
   return (
-    <Table>
+    <Table stack>
       <thead>
         <tr>
           <Th>Reference</Th>
@@ -421,11 +421,11 @@ function PaymentsPane({ orgId }: { orgId: string }) {
       <tbody>
         {q.data.map((p) => (
           <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-            <Td className="font-mono text-xs text-slate-500">{p.reference_code}</Td>
-            <Td className="tabular-nums font-medium text-slate-900 dark:text-slate-100">{amount(Number(p.amount))}</Td>
-            <Td className="text-sm text-slate-600 dark:text-slate-400">{paymentMethod(p.method)}</Td>
-            <Td><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{humanize(p.status)}</Badge></Td>
-            <Td className="text-xs text-slate-400">{p.paid_at ? relative(p.paid_at) : '—'}</Td>
+            <Td label="Reference" className="font-mono text-xs text-slate-500">{p.reference_code}</Td>
+            <Td label="Amount" className="tabular-nums font-medium text-slate-900 dark:text-slate-100">{amount(Number(p.amount))}</Td>
+            <Td label="Method" className="text-sm text-slate-600 dark:text-slate-400">{paymentMethod(p.method)}</Td>
+            <Td label="Status"><Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>{humanize(p.status)}</Badge></Td>
+            <Td label="Paid" className="text-xs text-slate-400">{p.paid_at ? relative(p.paid_at) : '—'}</Td>
           </tr>
         ))}
       </tbody>

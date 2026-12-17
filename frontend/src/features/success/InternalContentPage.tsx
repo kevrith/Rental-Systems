@@ -73,7 +73,7 @@ function HelpArticlesTab() {
       ) : (
         <Card>
           <CardBody className="overflow-x-auto p-0">
-            <Table>
+            <Table stack>
               <thead>
                 <tr>
                   <Th className="w-16">Order</Th>
@@ -86,10 +86,10 @@ function HelpArticlesTab() {
               <tbody>
                 {articles.data.map((article) => (
                   <tr key={article.id}>
-                    <Td className="tabular-nums text-slate-400">{article.sort_order}</Td>
-                    <Td className="font-medium text-slate-900">{article.title}</Td>
-                    <Td>{article.category}</Td>
-                    <Td>
+                    <Td label="Order" className="tabular-nums text-slate-400">{article.sort_order}</Td>
+                    <Td label="Title" className="font-medium text-slate-900">{article.title}</Td>
+                    <Td label="Category">{article.category}</Td>
+                    <Td label="Status">
                       <Badge tone={article.is_published ? 'success' : 'neutral'}>
                         {article.is_published ? 'Published' : 'Draft'}
                       </Badge>

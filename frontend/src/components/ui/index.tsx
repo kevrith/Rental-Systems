@@ -438,10 +438,18 @@ export function Alert({
 
 // ----------------------------------------------------------------------- table
 
-export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
+/**
+ * `stack` turns each row into a small card on a phone (see `.stack-table` in
+ * index.css); give each `Td` a `label` so the card says what the value is.
+ */
+export function Table({
+  className,
+  stack,
+  ...props
+}: HTMLAttributes<HTMLTableElement> & { stack?: boolean }) {
   return (
     <div className="overflow-x-auto">
-      <table className={cn('w-full border-collapse text-sm', className)} {...props} />
+      <table className={cn('w-full border-collapse text-sm', stack && 'stack-table', className)} {...props} />
     </div>
   )
 }
@@ -458,9 +466,14 @@ export function Th({ className, ...props }: HTMLAttributes<HTMLTableCellElement>
   )
 }
 
-export function Td({ className, ...props }: HTMLAttributes<HTMLTableCellElement>) {
+export function Td({
+  className,
+  label,
+  ...props
+}: HTMLAttributes<HTMLTableCellElement> & { label?: string }) {
   return (
     <td
+      data-label={label}
       className={cn(
         'border-b border-slate-100 px-4 py-3 text-slate-700 dark:border-slate-800 dark:text-slate-300',
         className,

@@ -44,6 +44,7 @@ import {
   Textarea,
   Th,
 } from '@/components/ui'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { accessLabel, hasRunningGift } from '@/lib/access'
 import { errorMessage, humanize, shortDate } from '@/lib/format'
 import { queryKeys } from '@/lib/query-client'
@@ -78,6 +79,7 @@ export function OrganizationsTab() {
   const [creating, setCreating] = useState(false)
   const [page, setPage] = useState(0)
   const PAGE_SIZE = 25
+  const narrow = useMediaQuery('(max-width: 767px)')
 
   const params = {
     search: search || undefined,
@@ -100,11 +102,123 @@ export function OrganizationsTab() {
   const totalPages = Math.ceil(allRows.length / PAGE_SIZE)
   const rows = allRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
 
+  const actionButtons = (row: OrgDetail) => (
+    <>
+                          {!row.is_staff_organization && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="whitespace-nowrap"
+                              icon={<Gift className="h-3.5 w-3.5 shrink-0" />}
+                              onClick={() => setGiftTarget(row)}
+                            >
+                              {hasRunningGift(row) ? 'End gift' : 'Gift'}
+                            </Button>
+                          )}
+                          {!row.is_staff_organization && !hasRunningGift(row) && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="whitespace-nowrap"
+                              icon={<Banknote className="h-3.5 w-3.5 shrink-0" />}
+                              onClick={() => setPaymentTarget(row)}
+                            >
+                              Record payment
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<CreditCard className="h-3.5 w-3.5" />}
+                            onClick={() => setPlanTarget(row)}
+                          >
+                            Plan
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<Ban className="h-3.5 w-3.5" />}
+                            onClick={() => setSuspendTarget(row)}
+                          >
+                            {row.is_active ? 'Suspend' : 'Reactivate'}
+                          </Button>
+    </>
+  )
+
+  const detailsPanel = (row: OrgDetail) => (
+    <>
+                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1 text-sm">
+                              <p className="font-semibold text-slate-700 dark:text-slate-300">
+                                Account details
+                              </p>
+                              <Detail label="ID" value={row.id} mono />
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <Detail label="Phone" value={row.owner_phone ?? '—'} />
+                                {row.owner_id &&
+                                  (row.owner_phone_verified ? (
+                                    <Badge tone="success">Verified</Badge>
+                                  ) : (
+                                    <>
+                                      <Badge tone="warn">Not verified</Badge>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        icon={<ShieldCheck className="h-3.5 w-3.5" />}
+                                        onClick={() => setPhoneTarget(row)}
+                                      >
+                                        Verify phone
+                                      </Button>
+                                    </>
+                                  ))}
+                              </div>
+                              <Detail label="Access" value={accessLabel(row)} />
+                              {row.suspended_at && (
+                                <Detail label="Suspended" value={shortDate(row.suspended_at)} />
+                              )}
+                            </div>
+                            <div>
+                              <p className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
+                                Health score history
+                              </p>
+                              {history.isPending ? (
+                                <PageLoader />
+                              ) : history.data && history.data.length > 0 ? (
+                                <div className="h-40">
+                                  <ResponsiveContainer width="100%" height="100%">
+                                    <LineChart data={[...history.data].reverse()}>
+                                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-slate-200)" />
+                                      <XAxis dataKey="week_of" tickFormatter={(v) => shortDate(v)} fontSize={11} />
+                                      <YAxis domain={[0, 100]} fontSize={11} />
+                                      <Tooltip labelFormatter={(v) => shortDate(v as string)} />
+                                      <Line
+                                        type="monotone"
+                                        dataKey="score"
+                                        stroke="var(--color-brand-600)"
+                                        strokeWidth={2}
+                                        dot={false}
+                                      />
+                                    </LineChart>
+                                  </ResponsiveContainer>
+                                </div>
+                              ) : (
+                                <p className="text-sm text-slate-400">No health data yet.</p>
+                              )}
+                            </div>
+                          </div>
+                          {!row.is_staff_organization && (
+                            <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-700">
+                              <OrganizationPayments org={row} />
+                            </div>
+                          )}
+    </>
+  )
+
   return (
     <div className="space-y-4">
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-48">
+        <div className="relative min-w-48 basis-full sm:flex-1 sm:basis-auto">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
             className="pl-9"
@@ -116,7 +230,7 @@ export function OrganizationsTab() {
         <Select
           value={planFilter}
           onChange={(e) => { setPlanFilter(e.target.value); setPage(0) }}
-          className="w-40"
+          className="min-w-0 flex-1 sm:w-40 sm:flex-none"
         >
           <option value="">All plans</option>
           {['trial', ...PLAN_OPTIONS].map((p) => (
@@ -128,13 +242,18 @@ export function OrganizationsTab() {
         <Select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(0) }}
-          className="w-40"
+          className="min-w-0 flex-1 sm:w-40 sm:flex-none"
         >
           <option value="">All statuses</option>
           <option value="active">Active</option>
           <option value="suspended">Suspended</option>
         </Select>
-        <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setCreating(true)}>
+        <Button
+          size="sm"
+          className="w-full sm:w-auto"
+          icon={<Plus className="h-3.5 w-3.5" />}
+          onClick={() => setCreating(true)}
+        >
           New organization
         </Button>
       </div>
@@ -143,6 +262,99 @@ export function OrganizationsTab() {
         <PageLoader />
       ) : allRows.length === 0 ? (
         <EmptyState title="No organizations match" description="Try adjusting the filters." />
+      ) : narrow ? (
+        <ul className="space-y-3">
+          {rows.map((row) => (
+            <li
+              key={row.id}
+              className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <button
+                  type="button"
+                  className="flex min-w-0 items-center gap-1.5 text-left font-medium text-slate-900 hover:text-brand-700 dark:text-slate-100"
+                  aria-expanded={expanded === row.id}
+                  onClick={() => setExpanded(expanded === row.id ? null : row.id)}
+                >
+                  <span className="break-words">{row.name}</span>
+                  {expanded === row.id ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {row.is_active ? (
+                  <Badge tone="success">Active</Badge>
+                ) : (
+                  <Badge tone="danger">Suspended</Badge>
+                )}
+              </div>
+              <p className="mt-1 break-words text-sm text-slate-800 dark:text-slate-200">
+                {row.owner_name ?? '—'}
+              </p>
+              {row.owner_email && <p className="break-all text-xs text-slate-400">{row.owner_email}</p>}
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Badge tone={PLAN_TONE[row.subscription_plan] ?? 'neutral'}>{row.subscription_plan}</Badge>
+                <span
+                  className={`text-xs ${
+                    row.access_state === 'read_only' ? 'text-danger-600' : 'text-slate-500'
+                  }`}
+                >
+                  {accessLabel(row)}
+                </span>
+                <span className="text-xs text-slate-500">{humanize(row.operating_mode)}</span>
+              </div>
+              <dl className="mt-3 grid grid-cols-4 gap-2 text-center">
+                <div className="rounded-lg bg-slate-50 py-1.5 dark:bg-slate-800/60">
+                  <dt className="text-[11px] text-slate-500">Units</dt>
+                  <dd className="text-sm font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                    <button
+                      type="button"
+                      className="px-2 hover:text-brand-700 hover:underline"
+                      aria-label={`Units of ${row.name}`}
+                      onClick={() => { setDrillTarget(row); setDrillTab('units') }}
+                    >
+                      {row.unit_count.toLocaleString()}
+                    </button>
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-slate-50 py-1.5 dark:bg-slate-800/60">
+                  <dt className="text-[11px] text-slate-500">Tenants</dt>
+                  <dd className="text-sm font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                    <button
+                      type="button"
+                      className="px-2 hover:text-brand-700 hover:underline"
+                      aria-label={`Tenants of ${row.name}`}
+                      onClick={() => { setDrillTarget(row); setDrillTab('tenants') }}
+                    >
+                      {row.tenant_count.toLocaleString()}
+                    </button>
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-slate-50 py-1.5 dark:bg-slate-800/60">
+                  <dt className="text-[11px] text-slate-500">Users</dt>
+                  <dd className="text-sm font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                    {row.user_count}
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-slate-50 py-1.5 dark:bg-slate-800/60">
+                  <dt className="text-[11px] text-slate-500">Joined</dt>
+                  <dd className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                    {shortDate(row.created_at)}
+                  </dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-3 dark:border-slate-800">
+                {actionButtons(row)}
+              </div>
+              {expanded === row.id && (
+                <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  {detailsPanel(row)}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       ) : (
         <Card>
           <CardBody className="overflow-x-auto p-0">
@@ -239,44 +451,7 @@ export function OrganizationsTab() {
                       </Td>
                       <Td>
                         <div className="flex items-center gap-1">
-                          {!row.is_staff_organization && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="whitespace-nowrap"
-                              icon={<Gift className="h-3.5 w-3.5 shrink-0" />}
-                              onClick={() => setGiftTarget(row)}
-                            >
-                              {hasRunningGift(row) ? 'End gift' : 'Gift'}
-                            </Button>
-                          )}
-                          {!row.is_staff_organization && !hasRunningGift(row) && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="whitespace-nowrap"
-                              icon={<Banknote className="h-3.5 w-3.5 shrink-0" />}
-                              onClick={() => setPaymentTarget(row)}
-                            >
-                              Record payment
-                            </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={<CreditCard className="h-3.5 w-3.5" />}
-                            onClick={() => setPlanTarget(row)}
-                          >
-                            Plan
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={<Ban className="h-3.5 w-3.5" />}
-                            onClick={() => setSuspendTarget(row)}
-                          >
-                            {row.is_active ? 'Suspend' : 'Reactivate'}
-                          </Button>
+                          {actionButtons(row)}
                         </div>
                       </Td>
                     </tr>
@@ -286,70 +461,7 @@ export function OrganizationsTab() {
                         <td colSpan={10} className="bg-slate-50 p-0 dark:bg-slate-800/40">
                           {/* As wide as the card, not the table: kept in view when the table scrolls sideways. */}
                           <div className="sticky left-0 w-[100cqw] px-6 py-4">
-                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div className="space-y-1 text-sm">
-                              <p className="font-semibold text-slate-700 dark:text-slate-300">
-                                Account details
-                              </p>
-                              <Detail label="ID" value={row.id} mono />
-                              <div className="flex items-center gap-2">
-                                <Detail label="Phone" value={row.owner_phone ?? '—'} />
-                                {row.owner_id &&
-                                  (row.owner_phone_verified ? (
-                                    <Badge tone="success">Verified</Badge>
-                                  ) : (
-                                    <>
-                                      <Badge tone="warn">Not verified</Badge>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        icon={<ShieldCheck className="h-3.5 w-3.5" />}
-                                        onClick={() => setPhoneTarget(row)}
-                                      >
-                                        Verify phone
-                                      </Button>
-                                    </>
-                                  ))}
-                              </div>
-                              <Detail label="Access" value={accessLabel(row)} />
-                              {row.suspended_at && (
-                                <Detail label="Suspended" value={shortDate(row.suspended_at)} />
-                              )}
-                            </div>
-                            <div>
-                              <p className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
-                                Health score history
-                              </p>
-                              {history.isPending ? (
-                                <PageLoader />
-                              ) : history.data && history.data.length > 0 ? (
-                                <div className="h-40">
-                                  <ResponsiveContainer width="100%" height="100%">
-                                    <LineChart data={[...history.data].reverse()}>
-                                      <CartesianGrid strokeDasharray="3 3" stroke="var(--color-slate-200)" />
-                                      <XAxis dataKey="week_of" tickFormatter={(v) => shortDate(v)} fontSize={11} />
-                                      <YAxis domain={[0, 100]} fontSize={11} />
-                                      <Tooltip labelFormatter={(v) => shortDate(v as string)} />
-                                      <Line
-                                        type="monotone"
-                                        dataKey="score"
-                                        stroke="var(--color-brand-600)"
-                                        strokeWidth={2}
-                                        dot={false}
-                                      />
-                                    </LineChart>
-                                  </ResponsiveContainer>
-                                </div>
-                              ) : (
-                                <p className="text-sm text-slate-400">No health data yet.</p>
-                              )}
-                            </div>
-                          </div>
-                          {!row.is_staff_organization && (
-                            <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-700">
-                              <OrganizationPayments org={row} />
-                            </div>
-                          )}
+                          {detailsPanel(row)}
                           </div>
                         </td>
                       </tr>
@@ -573,7 +685,7 @@ function SuspendDialog({ org, onClose }: { org: OrgDetail; onClose: () => void }
         <div className="space-y-4">
           <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
             <div
-              className={`h-3 w-3 rounded-full ${state?.is_active ? 'bg-success-500' : 'bg-danger-500'}`}
+              className={`h-3 w-3 rounded-full ${state?.is_active ? 'bg-money-500' : 'bg-danger-500'}`}
             />
             <div>
               <p className="text-sm font-medium text-slate-900 dark:text-slate-100">

@@ -30,14 +30,14 @@ function StatTile({
     default: 'bg-slate-50 border-slate-200 dark:bg-slate-800 dark:border-slate-700',
     danger: 'bg-danger-50 border-danger-200 dark:bg-danger-950 dark:border-danger-800',
     warn: 'bg-warn-50 border-warn-200 dark:bg-warn-950 dark:border-warn-800',
-    success: 'bg-success-50 border-success-200 dark:bg-success-950 dark:border-success-800',
+    success: 'bg-money-50 border-money-100 dark:bg-money-700/20 dark:border-money-700',
   }[tone]
 
   const iconClass = {
     default: 'text-slate-500 dark:text-slate-400',
     danger: 'text-danger-600 dark:text-danger-400',
     warn: 'text-warn-600 dark:text-warn-400',
-    success: 'text-success-600 dark:text-success-400',
+    success: 'text-money-600 dark:text-money-400',
   }[tone]
 
   return (
@@ -107,7 +107,7 @@ const PLAN_COLORS: Record<string, string> = {
 }
 
 const MODE_COLORS: Record<string, string> = {
-  owner: 'bg-success-500',
+  owner: 'bg-money-500',
   agency: 'bg-warn-500',
   dual: 'bg-brand-500',
 }

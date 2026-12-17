@@ -74,7 +74,7 @@ export function CustomerHealthPage() {
       ) : (
         <Card>
           <CardBody className="overflow-x-auto p-0">
-            <Table>
+            <Table stack>
               <thead>
                 <tr>
                   <Th>Organization</Th>
@@ -90,7 +90,7 @@ export function CustomerHealthPage() {
                     onClick={() => setSelected(row.organization_id)}
                     className="cursor-pointer hover:bg-slate-50"
                   >
-                    <Td className="font-medium text-slate-900">
+                    <Td label="Organization" className="font-medium text-slate-900">
                       {row.organization_name}
                       {row.is_at_risk && (
                         <Badge tone="danger" className="ml-2">
@@ -98,8 +98,8 @@ export function CustomerHealthPage() {
                         </Badge>
                       )}
                     </Td>
-                    <Td>{row.latest_score ?? '—'}</Td>
-                    <Td>
+                    <Td label="Score">{row.latest_score ?? '—'}</Td>
+                    <Td label="Trend">
                       {row.trend ? (
                         <Badge tone={TREND_BADGE[row.trend].tone}>
                           {row.trend === 'improving' ? (
@@ -113,7 +113,7 @@ export function CustomerHealthPage() {
                         '—'
                       )}
                     </Td>
-                    <Td>{row.week_of ? shortDate(row.week_of) : '—'}</Td>
+                    <Td label="Week of">{row.week_of ? shortDate(row.week_of) : '—'}</Td>
                   </tr>
                 ))}
               </tbody>

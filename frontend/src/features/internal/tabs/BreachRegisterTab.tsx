@@ -137,7 +137,7 @@ export function BreachRegisterTab() {
       ) : (
         <Card>
           <CardBody className="overflow-x-auto p-0">
-            <Table>
+            <Table stack>
               <thead>
                 <tr>
                   <Th>Reference</Th>
@@ -152,19 +152,19 @@ export function BreachRegisterTab() {
               <tbody>
                 {breaches.data.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <Td className="font-mono text-xs text-slate-500">{b.reference_code}</Td>
-                    <Td className="max-w-xs truncate font-medium text-slate-900 dark:text-slate-100">
+                    <Td label="Reference" className="font-mono text-xs text-slate-500">{b.reference_code}</Td>
+                    <Td label="Summary" className="max-w-xs truncate font-medium text-slate-900 dark:text-slate-100">
                       {b.summary}
                     </Td>
-                    <Td>
+                    <Td label="Severity">
                       <Badge tone={SEVERITY_TONE[b.severity]}>{b.severity}</Badge>
                     </Td>
-                    <Td>
+                    <Td label="Status">
                       <Badge tone={STATUS_TONE[b.status]}>
                         {b.status.replace(/_/g, ' ')}
                       </Badge>
                     </Td>
-                    <Td>
+                    <Td label="72h clock">
                       {b.status === 'open' || b.status === 'contained' ? (
                         <span
                           className={`text-sm font-semibold tabular-nums ${
@@ -183,7 +183,7 @@ export function BreachRegisterTab() {
                         <span className="text-slate-400">—</span>
                       )}
                     </Td>
-                    <Td>{shortDate(b.detected_at)}</Td>
+                    <Td label="Detected">{shortDate(b.detected_at)}</Td>
                     <Td>
                       <button
                         type="button"

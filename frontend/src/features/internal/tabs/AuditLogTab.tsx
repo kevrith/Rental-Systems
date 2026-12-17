@@ -93,7 +93,7 @@ export function AuditLogTab() {
               <div className="flex items-center gap-2">
                 {v.intact ? (
                   <>
-                    <ShieldCheck className="h-5 w-5 text-success-600" />
+                    <ShieldCheck className="h-5 w-5 text-money-600" />
                     <Badge tone="success">Intact</Badge>
                   </>
                 ) : (
@@ -192,7 +192,7 @@ export function AuditLogTab() {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <Table>
+                <Table stack>
                   <thead>
                     <tr>
                       <Th>When</Th>
@@ -206,18 +206,18 @@ export function AuditLogTab() {
                   <tbody>
                     {rows.map((row: AuditLogEntry) => (
                       <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                        <Td className="whitespace-nowrap text-xs text-slate-400">
+                        <Td label="When" className="whitespace-nowrap text-xs text-slate-400">
                           {relative(row.created_at)}
                         </Td>
-                        <Td>
+                        <Td label="Action">
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                             {row.action}
                           </span>
                         </Td>
-                        <Td className="text-sm text-slate-700 dark:text-slate-300">
+                        <Td label="Actor" className="text-sm text-slate-700 dark:text-slate-300">
                           {row.actor_name ?? <span className="text-slate-400">system</span>}
                         </Td>
-                        <Td className="text-xs text-slate-500">
+                        <Td label="Entity" className="text-xs text-slate-500">
                           {row.entity_type}
                           {row.entity_id && (
                             <span className="ml-1 font-mono text-slate-400">
@@ -225,10 +225,10 @@ export function AuditLogTab() {
                             </span>
                           )}
                         </Td>
-                        <Td className="max-w-xs truncate text-sm text-slate-600 dark:text-slate-400">
+                        <Td label="Summary" className="max-w-xs truncate text-sm text-slate-600 dark:text-slate-400">
                           {row.summary ?? '—'}
                         </Td>
-                        <Td className="font-mono text-xs text-slate-400">
+                        <Td label="IP" className="font-mono text-xs text-slate-400">
                           {row.ip_address ?? '—'}
                         </Td>
                       </tr>

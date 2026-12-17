@@ -84,7 +84,7 @@ export function TaskRunnerTab() {
         {/* Task list */}
         <Card>
           <CardBody className="p-0 overflow-x-auto">
-            <Table>
+            <Table stack>
               <thead>
                 <tr>
                   <Th>Task</Th>
@@ -119,10 +119,10 @@ export function TaskRunnerTab() {
                           <p className="text-[11px] text-slate-400">{task.schedule}</p>
                         )}
                       </Td>
-                      <Td>
+                      <Td label="Health">
                         <Badge tone={HEALTH_TONE[task.health]}>{task.health.replace('_', ' ')}</Badge>
                       </Td>
-                      <Td className="text-xs text-slate-500">
+                      <Td label="Last run" className="text-xs text-slate-500">
                         {task.last_run_at ? relative(task.last_run_at) : '—'}
                       </Td>
                       <Td>
@@ -213,7 +213,7 @@ function RunRow({ run }: { run: TaskRun }) {
         onClick={() => setOpen((o) => !o)}
       >
         {run.status === 'succeeded' ? (
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-success-600" />
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-money-600" />
         ) : run.status === 'failed' ? (
           <XCircle className="h-4 w-4 shrink-0 text-danger-600" />
         ) : (

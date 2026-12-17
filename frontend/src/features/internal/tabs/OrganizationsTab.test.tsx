@@ -209,3 +209,45 @@ describe('proving an owner phone number', () => {
     expect(screen.queryByRole('button', { name: 'Verify phone' })).toBeNull()
   })
 })
+
+describe('on a phone', () => {
+  const original = window.matchMedia
+  beforeAll(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+  })
+  afterAll(() => {
+    window.matchMedia = original
+  })
+
+  it('lists each organisation as a card with its actions in reach', async () => {
+    const user = userEvent.setup()
+    renderTab()
+
+    const card = (await screen.findByText('Acacia Rentals')).closest('li') as HTMLElement
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(card).getByRole('button', { name: 'Gift' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Plan' })).toBeInTheDocument()
+
+    await user.click(within(card).getByRole('button', { name: 'Gift' }))
+    expect(screen.getByRole('button', { name: 'Give gift' })).toBeInTheDocument()
+  })
+
+  it('keeps the phone check reachable inside the opened card', async () => {
+    const user = userEvent.setup()
+    renderTab()
+
+    const card = (await screen.findByText('Acacia Rentals')).closest('li') as HTMLElement
+    await user.click(within(card).getByRole('button', { name: 'Acacia Rentals' }))
+    expect(within(card).getByText('Not verified')).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Verify phone' })).toBeInTheDocument()
+  })
+})

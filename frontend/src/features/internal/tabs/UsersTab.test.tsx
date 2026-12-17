@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { setupServer } from 'msw/node'
@@ -93,5 +93,39 @@ describe('the banner', () => {
     const { container } = render(<ViewAsBanner />)
 
     expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe('on a phone', () => {
+  const original = window.matchMedia
+  beforeAll(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+  })
+  afterAll(() => {
+    window.matchMedia = original
+  })
+
+  it('shows each person as a card with every action named', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={client}>
+        <UsersTab />
+      </QueryClientProvider>,
+    )
+
+    const card = (await screen.findByText('Jane Wanjiru')).closest('li') as HTMLElement
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(card).getByRole('button', { name: 'Reset pwd' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Sign out everywhere' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'View as' })).toBeInTheDocument()
   })
 })
