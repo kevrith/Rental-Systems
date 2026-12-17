@@ -837,6 +837,56 @@ async def issue_login_code(
     )
 
 
+async def issue_phone_code(
+    db: AsyncSession,
+    *,
+    issuer: User,
+    target: User,
+    request: Request | None = None,
+) -> HandoverCode:
+    """Make a one-time code that proves `target` holds the phone number on their account.
+
+    For RentFlow staff to send from their own phone while SMS delivery is off. The
+    owner types it into Settings and the ordinary phone check does the rest. A new
+    code cancels the previous one. The audit entry records who made a code for
+    whom, never the code itself.
+    """
+    if target.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if target.id == issuer.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A code you make for yourself proves nothing.",
+        )
+    if target.is_phone_verified:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="That phone is already verified")
+
+    code = await otp_service.generate_otp(PHONE_VERIFICATION_PURPOSE, str(target.id))
+    minutes = otp_service.code_ttl_seconds() // 60
+    audit_service.record(
+        db,
+        organization_id=target.organization_id,
+        action="user.phone_code_issued",
+        entity_type="user",
+        entity_id=target.id,
+        actor=issuer,
+        summary=f"RentFlow staff made a phone verification code for {target.full_name}",
+        request=request,
+    )
+    await db.commit()
+    return HandoverCode(
+        code=code,
+        message=(
+            f"Hi {target.full_name.split()[0]}, your RentFlow phone verification code is {code}. "
+            "Enter it in RentFlow under Settings to confirm this number. "
+            f"It works once and expires in {minutes} minutes. Do not share it."
+        ),
+        phone_number=normalize_phone(target.phone_number),
+        recipient_name=target.full_name,
+        expires_in_seconds=otp_service.code_ttl_seconds(),
+    )
+
+
 # ------------------------------------------------------------ caretaker PIN
 
 PIN_REJECTED = (

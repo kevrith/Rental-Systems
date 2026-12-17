@@ -2275,9 +2275,11 @@ export interface OrgDetail {
   is_trial_expired: boolean
   created_at: string
   suspended_at: string | null
+  owner_id: string | null
   owner_name: string | null
   owner_email: string | null
   owner_phone: string | null
+  owner_phone_verified: boolean | null
   unit_count: number
   tenant_count: number
   user_count: number

@@ -17,6 +17,8 @@ const base = {
   is_trial_expired: false,
   created_at: '2026-01-01T00:00:00Z',
   suspended_at: null,
+  owner_id: 'u-owner',
+  owner_phone_verified: false,
   owner_name: 'Jane Wanjiru',
   owner_email: 'jane@example.com',
   owner_phone: '+254712345678',
@@ -41,6 +43,14 @@ const gifted = {
   access_until: null,
 }
 
+const verifiedRow = {
+  ...onTrial,
+  id: 'o4',
+  name: 'Cedar Lettings',
+  owner_id: 'u-verified',
+  owner_phone_verified: true,
+}
+
 const staffRow = {
   ...base,
   id: 'o3',
@@ -54,7 +64,16 @@ const staffRow = {
 let sent: unknown
 const server = setupServer(
   http.get(`${API_BASE_URL}/internal/organizations/detail`, () =>
-    HttpResponse.json([onTrial, gifted, staffRow]),
+    HttpResponse.json([onTrial, gifted, staffRow, verifiedRow]),
+  ),
+  http.post(`${API_BASE_URL}/internal/users/u-owner/phone-code`, () =>
+    HttpResponse.json({
+      code: '482913',
+      message: 'Hi Jane, your RentFlow phone verification code is 482913.',
+      phone_number: '254712345678',
+      recipient_name: 'Jane Wanjiru',
+      expires_in_seconds: 600,
+    }),
   ),
   http.post(`${API_BASE_URL}/internal/organizations/o1/gift`, async ({ request }) => {
     sent = await request.json()
@@ -158,5 +177,35 @@ describe('recording a payment from the organisations screen', () => {
 
     expect(within(await row('Baobab Homes')).queryByRole('button', { name: 'Record payment' })).toBeNull()
     expect(within(await row('RentFlow Platform')).queryByRole('button', { name: 'Record payment' })).toBeNull()
+  })
+})
+
+describe('proving an owner phone number', () => {
+  async function expand(name: string) {
+    const user = userEvent.setup()
+    renderTab()
+    await user.click(within(await row(name)).getByRole('button', { name }))
+    return user
+  }
+
+  it('says the phone is not verified and makes a code to send to the owner', async () => {
+    const user = await expand('Acacia Rentals')
+
+    expect(screen.getByText('Not verified')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Verify phone' }))
+    await user.click(screen.getByRole('button', { name: 'Make a code' }))
+
+    expect(await screen.findByText('482913')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /whatsapp/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('254712345678'),
+    )
+  })
+
+  it('shows a verified phone as verified and offers no code', async () => {
+    await expand('Cedar Lettings')
+
+    expect(screen.getByText('Verified')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Verify phone' })).toBeNull()
   })
 })

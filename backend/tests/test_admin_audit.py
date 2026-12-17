@@ -24,6 +24,7 @@ from tests.test_portfolio import make_property, make_unit
 ADMIN_AUDIT_ACTIONS: dict[tuple[str, str], str] = {
     ("PATCH", "/users/{user_id}/toggle-active"): "user.disabled",
     ("POST", "/users/{user_id}/reset-password"): "user.password_reset_link_issued",
+    ("POST", "/users/{user_id}/phone-code"): "user.phone_code_issued",
     ("POST", "/users/{user_id}/revoke-sessions"): "user.sessions_revoked",
     ("POST", "/users/{user_id}/impersonate"): "user.impersonated",
     ("POST", "/alerts/{alert_id}/acknowledge"): "alert.acknowledged",

@@ -49,10 +49,12 @@ from app.schemas.customer_success import (
     PaymentVoidRequest,
     SubscriptionPaymentRead,
 )
+from app.schemas.handover import HandoverCode
 from app.services import (
     access_service,
     addon_service,
     audit_service,
+    auth_service,
     breach_service,
     changelog_service,
     help_service,
@@ -151,9 +153,11 @@ async def list_organizations_detail(
                 "is_staff_organization": await access_service.is_staff_organisation(db, org.id),
                 "created_at": org.created_at.isoformat(),
                 "suspended_at": org.suspended_at.isoformat() if org.suspended_at else None,
+                "owner_id": str(owner.id) if owner else None,
                 "owner_name": owner.full_name if owner else None,
                 "owner_email": owner.email if owner else None,
                 "owner_phone": owner.phone_number if owner else None,
+                "owner_phone_verified": owner.is_phone_verified if owner else None,
                 "unit_count": unit_count,
                 "tenant_count": tenant_count,
                 "user_count": user_count,
@@ -1174,6 +1178,24 @@ async def reset_user_password(
     expires = datetime.now(UTC) + timedelta(hours=settings.PASSWORD_RESET_TTL_HOURS)
     reset_url = f"{settings.FRONTEND_URL}/reset-password?token={raw}"
     return {"reset_url": reset_url, "expires_at": expires.isoformat()}
+
+
+@router.post("/users/{user_id}/phone-code", response_model=HandoverCode)
+async def issue_phone_code(
+    user_id: uuid.UUID,
+    request: Request,
+    staff: User = Depends(require_platform_staff),
+    db: AsyncSession = Depends(get_db),
+) -> HandoverCode:
+    """Make a one-time code that proves a user's phone number, shown once.
+
+    Staff send it from their own phone (WhatsApp or SMS); the user enters it in
+    Settings. Used while SMS delivery is off.
+    """
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return await auth_service.issue_phone_code(db, issuer=staff, target=user, request=request)
 
 
 @router.post("/users/{user_id}/revoke-sessions")

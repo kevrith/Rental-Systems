@@ -46,6 +46,8 @@ import { queryKeys } from '@/lib/query-client'
 import { createPasskey, isWebauthnSupported, passkeyErrorMessage } from '@/lib/webauthn'
 import { useAuthStore } from '@/store/auth-store'
 
+import { PhoneCodeEntry } from './PhoneCodeEntry'
+
 const SECURITY_POLICY_ROLES: { value: string; label: string }[] = [
   { value: 'owner', label: 'Owner' },
   { value: 'agency_admin', label: 'Agency admin' },
@@ -205,6 +207,7 @@ export function ProfileSettings() {
                 <Badge tone="warn">Unverified</Badge>
               )}
             </div>
+            <PhoneCodeEntry />
           </Field>
 
           <Field label="Email">

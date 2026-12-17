@@ -10,6 +10,7 @@ import {
   Banknote,
   Gift,
   Plus,
+  ShieldCheck,
   Search,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -25,6 +26,7 @@ import {
 
 import { internalApi } from '@/api'
 import type { OrgDetail, OrganizationSuspensionState } from '@/api/types'
+import { HandoverDialog } from '@/components/HandoverDialog'
 import {
   Alert,
   Badge,
@@ -69,6 +71,8 @@ export function OrganizationsTab() {
   const [planTarget, setPlanTarget] = useState<OrgDetail | null>(null)
   const [giftTarget, setGiftTarget] = useState<OrgDetail | null>(null)
   const [paymentTarget, setPaymentTarget] = useState<OrgDetail | null>(null)
+  const [phoneTarget, setPhoneTarget] = useState<OrgDetail | null>(null)
+  const queryClient = useQueryClient()
   const [drillTarget, setDrillTarget] = useState<OrgDetail | null>(null)
   const [drillTab, setDrillTab] = useState<'units' | 'tenants' | 'payments' | 'demo'>('units')
   const [creating, setCreating] = useState(false)
@@ -288,7 +292,25 @@ export function OrganizationsTab() {
                                 Account details
                               </p>
                               <Detail label="ID" value={row.id} mono />
-                              <Detail label="Phone" value={row.owner_phone ?? '—'} />
+                              <div className="flex items-center gap-2">
+                                <Detail label="Phone" value={row.owner_phone ?? '—'} />
+                                {row.owner_id &&
+                                  (row.owner_phone_verified ? (
+                                    <Badge tone="success">Verified</Badge>
+                                  ) : (
+                                    <>
+                                      <Badge tone="warn">Not verified</Badge>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        icon={<ShieldCheck className="h-3.5 w-3.5" />}
+                                        onClick={() => setPhoneTarget(row)}
+                                      >
+                                        Verify phone
+                                      </Button>
+                                    </>
+                                  ))}
+                              </div>
                               <Detail label="Access" value={accessLabel(row)} />
                               {row.suspended_at && (
                                 <Detail label="Suspended" value={shortDate(row.suspended_at)} />
@@ -357,6 +379,26 @@ export function OrganizationsTab() {
         <SuspendDialog org={suspendTarget} onClose={() => setSuspendTarget(null)} />
       )}
       {giftTarget && <GiftDialog org={giftTarget} onClose={() => setGiftTarget(null)} />}
+      {phoneTarget && phoneTarget.owner_id && (
+        <HandoverDialog
+          title={`Verify the phone for ${phoneTarget.owner_name ?? phoneTarget.name}`}
+          description="Make a one-time code and send it to the owner from your own phone. They type it into Settings under Profile, which proves the number is theirs."
+          onClose={() => {
+            setPhoneTarget(null)
+            queryClient.invalidateQueries({ queryKey: queryKeys.internalOrganizations })
+          }}
+          actions={[
+            {
+              key: 'phone-code',
+              title: 'One-time verification code',
+              description: 'A new code cancels any earlier one. Send it straight away.',
+              buttonLabel: 'Make a code',
+              icon: <ShieldCheck className="h-4 w-4" />,
+              run: () => internalApi.phoneCode(phoneTarget.owner_id!),
+            },
+          ]}
+        />
+      )}
       {paymentTarget && (
         <RecordPaymentDialog org={paymentTarget} onClose={() => setPaymentTarget(null)} />
       )}

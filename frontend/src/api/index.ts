@@ -1161,6 +1161,8 @@ export const customerSuccessApi = {
 // ------------------------------------------------------------------- internal
 
 export const internalApi = {
+  /** A one-time code that proves a user's phone number, to send by hand. Shown once. */
+  phoneCode: (userId: string) => post<HandoverCode>(`/internal/users/${userId}/phone-code`),
   platformStats: () => get<PlatformStats>('/internal/platform-stats'),
   organizationsDetail: (params?: { search?: string; plan?: string; is_active?: boolean }) =>
     get<OrgDetail[]>('/internal/organizations/detail', params),
