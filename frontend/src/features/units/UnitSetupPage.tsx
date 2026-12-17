@@ -110,6 +110,12 @@ export function UnitSetupPage() {
   const problems = useMemo(() => rowProblems(rows, existingNames), [rows, existingNames])
   const canAdd = generated.length > 0 && rows.length + generated.length <= MAX_UNITS
 
+  /** The default prefix "A" would turn letter names into AA, AB, AC, so letters start clean. */
+  function changeStyle(next: 'number' | 'letters') {
+    setStyle(next)
+    if (next === 'letters' && prefix === 'A') setPrefix('')
+  }
+
   function addNames() {
     const fresh = generated.map<SetupRow>((name) => ({
       key: `row-${nextKey.current++}`,
@@ -228,7 +234,7 @@ export function UnitSetupPage() {
             </Field>
 
             <Field label="Naming style">
-              <Select value={style} onChange={(event) => setStyle(event.target.value as 'number' | 'letters')}>
+              <Select value={style} onChange={(event) => changeStyle(event.target.value as 'number' | 'letters')}>
                 <option value="number">Prefix and number (A01, A02… or 1, 2…)</option>
                 <option value="letters">Letters (A, B… Z, AA…)</option>
               </Select>
@@ -414,15 +420,7 @@ export function UnitSetupPage() {
                           onChange={(event) => changeRow(row.key, 'unit_number', event.target.value)}
                         />
                         {problem && (
-                          <p
-                            className={
-                              problem === 'Needs a rent'
-                                ? 'mt-1 text-xs text-slate-500'
-                                : 'mt-1 text-xs text-danger-700'
-                            }
-                          >
-                            {problem}
-                          </p>
+                          <p className="mt-1 text-xs text-danger-700">{problem}</p>
                         )}
                       </Td>
                       <Td>
@@ -461,6 +459,7 @@ export function UnitSetupPage() {
                           min="0"
                           step="0.01"
                           aria-label={`Rent of row ${number}`}
+                          invalid={problem === 'Needs a rent'}
                           value={row.monthly_rent}
                           onChange={(event) => changeRow(row.key, 'monthly_rent', event.target.value)}
                         />
@@ -515,7 +514,12 @@ export function UnitSetupPage() {
 
         <ExtraUnitsNotice adding={rows.length} />
 
-        <div className="flex justify-end gap-2">
+        <div className="flex items-center justify-end gap-3">
+          {problems.size > 0 && (
+            <span role="status" className="text-sm text-danger-700">
+              {problems.size} row{problems.size === 1 ? '' : 's'} need{problems.size === 1 ? 's' : ''} attention
+            </span>
+          )}
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>
             Cancel
           </Button>

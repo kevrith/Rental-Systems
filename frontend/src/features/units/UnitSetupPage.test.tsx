@@ -172,4 +172,30 @@ describe('set up units', () => {
     expect(await screen.findByText('These unit numbers already exist: A01')).toBeInTheDocument()
     expect(screen.getByLabelText('Name of row 1')).toHaveValue('A01')
   })
+
+  it('marks a row with no rent and says how many rows need attention', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await addNames(user, 'A', 3)
+
+    expect(screen.getByText('3 rows need attention')).toBeInTheDocument()
+    expect(screen.getByLabelText('Rent of row 1')).toHaveAttribute('aria-invalid', 'true')
+
+    await user.type(screen.getByLabelText('Rent of row 1'), '8000')
+    expect(screen.getByText('2 rows need attention')).toBeInTheDocument()
+    expect(screen.getByLabelText('Rent of row 1')).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('starts letter names at A, not at the number-style prefix', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('option', { name: 'Kilimani Heights' })
+
+    await user.selectOptions(screen.getByLabelText('Naming style'), 'letters')
+
+    expect(screen.getByLabelText('Prefix')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: 'Add names' }))
+    expect(screen.getByLabelText('Name of row 1')).toHaveValue('A')
+    expect(screen.getByLabelText('Name of row 2')).toHaveValue('B')
+  })
 })
